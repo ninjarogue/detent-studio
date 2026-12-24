@@ -75,73 +75,7 @@ function cleanPoly(raw: Pt[], eps = 1e-6): Pt[] {
   return out;
 }
 
-function polyBounds(pts: Pt[]): { minX: number; minY: number; maxX: number; maxY: number } {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (let i = 0; i < pts.length; i++) {
-    const x = pts[i][0];
-    const y = pts[i][1];
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-  }
-  return { minX, minY, maxX, maxY };
-}
 
-function deepInteriorPoint(pts: Pt[]): Pt {
-  const n = pts.length;
-  const { minX, minY, maxX, maxY } = polyBounds(pts);
-  let bestLen = -1;
-  let bestPt: Pt = [(minX + maxX) * 0.5, (minY + maxY) * 0.5];
-  const samples = 17;
-
-  for (let s = 1; s < samples; s++) {
-    const y = minY + ((maxY - minY) * s) / samples;
-    const xs: number[] = [];
-    for (let i = 0, j = n - 1; i < n; j = i++) {
-      const yi = pts[i][1];
-      const yj = pts[j][1];
-      if ((yi > y) !== (yj > y)) {
-        const t = (y - yi) / (yj - yi);
-        xs.push(pts[i][0] + t * (pts[j][0] - pts[i][0]));
-      }
-    }
-    xs.sort((a, b) => a - b);
-    for (let k = 0; k + 1 < xs.length; k += 2) {
-      const len = xs[k + 1] - xs[k];
-      if (len > bestLen) {
-        bestLen = len;
-        bestPt = [(xs[k] + xs[k + 1]) * 0.5, y];
-      }
-    }
-  }
-
-  for (let s = 1; s < samples; s++) {
-    const x = minX + ((maxX - minX) * s) / samples;
-    const ys: number[] = [];
-    for (let i = 0, j = n - 1; i < n; j = i++) {
-      const xi = pts[i][0];
-      const xj = pts[j][0];
-      if ((xi > x) !== (xj > x)) {
-        const t = (x - xi) / (xj - xi);
-        ys.push(pts[i][1] + t * (pts[j][1] - pts[i][1]));
-      }
-    }
-    ys.sort((a, b) => a - b);
-    for (let k = 0; k + 1 < ys.length; k += 2) {
-      const len = ys[k + 1] - ys[k];
-      if (len > bestLen) {
-        bestLen = len;
-        bestPt = [x, (ys[k] + ys[k + 1]) * 0.5];
-      }
-    }
-  }
-
-  return bestPt;
-}
 
 function orient2d(a: Pt, b: Pt, c: Pt): number {
   return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -308,49 +242,6 @@ export function safeInset(pts: Pt[], dist: number): { pts: Pt[]; used: number } 
   return { pts: bestPts, used: bestD };
 }
 
-// ============================================================================
-// Exact Planar Half-Edge Arrangement for 'dual' Overlapping Concentric Circles
-// ============================================================================
-
-interface PrimCircle {
-  kind: 'circle';
-  cx: number;
-  cy: number;
-  r: number;
-}
-
-interface PrimLine {
-  kind: 'line';
-  y: number;
-  minX: number;
-  maxX: number;
-}
-
-type Primitive = PrimCircle | PrimLine;
-
-interface UndirEdge {
-  u: number;
-  v: number;
-  isArc: boolean;
-  cx: number;
-  cy: number;
-  r: number;
-  thetaU: number;
-  thetaV: number;
-  ccwSweep: number; // > 0 moving u -> v along CCW arc
-}
-
-interface HalfEdge {
-  id: number;
-  u: number;
-  v: number;
-  twin: number;
-  outAngle: number;
-  curv: number;
-  edgeIdx: number;
-  forward: boolean;
-}
-
 function normAngle(a: number): number {
   let r = a % TAU;
   if (r < 0) r += TAU;
@@ -358,314 +249,188 @@ function normAngle(a: number): number {
   return r;
 }
 
-function intersectCircleCircle(a: PrimCircle, b: PrimCircle): Pt[] {
-  const dx = b.cx - a.cx;
-  const dy = b.cy - a.cy;
-  const d = Math.hypot(dx, dy);
-  if (d < 1e-6 || d > a.r + b.r + 1e-6 || d < Math.abs(a.r - b.r) - 1e-6) return [];
-  if (d >= a.r + b.r - 1e-6 || d <= Math.abs(a.r - b.r) + 1e-6) {
-    const ux = dx / d;
-    const uy = dy / d;
-    return [[a.cx + ux * a.r, a.cy + uy * a.r]];
+// ============================================================================
+// Precision 8-Blade Camera Aperture Shutter (Flagship Direction D Form)
+// ============================================================================
+
+/**
+ * Generates 8 mathematically exact swept camera-shutter blades partitioning the
+ * annulus around a clean hollow circular/octagonal aperture opening.
+ * Split into alternating Group A & Group B blades so both OLED LED Matrix Mono
+ * and two-tone graphic finishes read with razor clarity.
+ */
+export function buildApertureIrisPolygons(
+  bladeCount = 8,
+  rIn = 0.34,
+  rOut = 0.94,
+  slitHalfWidth = 0.032
+): { polysA: Pt[][]; polysB: Pt[][] } {
+  const V: Pt[] = [];
+  for (let k = 0; k < bladeCount; k++) {
+    const a = (TAU * k) / bladeCount + Math.PI / bladeCount;
+    V.push([Math.cos(a) * rIn, Math.sin(a) * rIn]);
   }
-  const ex = (a.r * a.r - b.r * b.r + d * d) / (2 * d);
-  const hSq = Math.max(0, a.r * a.r - ex * ex);
-  const h = Math.sqrt(hSq);
-  const xm = a.cx + (ex * dx) / d;
-  const ym = a.cy + (ex * dy) / d;
-  const rx = (-dy * h) / d;
-  const ry = (dx * h) / d;
-  if (h < 1e-6) return [[xm, ym]];
-  return [
-    [xm + rx, ym + ry],
-    [xm - rx, ym - ry]
-  ];
+
+  // Forward ray from V[k] along edge V[k] -> V[k+1] intersecting outer circle rOut
+  const P: Pt[] = [];
+  for (let k = 0; k < bladeCount; k++) {
+    const v0 = V[k];
+    const v1 = V[(k + 1) % bladeCount];
+    let dx = v1[0] - v0[0];
+    let dy = v1[1] - v0[1];
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len;
+    dy /= len;
+    const b = v0[0] * dx + v0[1] * dy;
+    const c = v0[0] * v0[0] + v0[1] * v0[1] - rOut * rOut;
+    const disc = Math.max(0, b * b - c);
+    const t = -b + Math.sqrt(disc);
+    P.push([v0[0] + dx * t, v0[1] + dy * t]);
+  }
+
+  const polysA: Pt[][] = [];
+  const polysB: Pt[][] = [];
+  const arcSegs = 12;
+
+  for (let k = 0; k < bladeCount; k++) {
+    const vPivot = V[(k + 1) % bladeCount];
+    const pStart = P[k];
+    const pEnd = P[(k + 1) % bladeCount];
+
+    const a0 = Math.atan2(pStart[1], pStart[0]);
+    const a1 = Math.atan2(pEnd[1], pEnd[0]);
+    let sweep = a1 - a0;
+    while (sweep <= 0) sweep += TAU;
+
+    const raw: Pt[] = [vPivot, pStart];
+    for (let s = 1; s <= arcSegs; s++) {
+      const a = a0 + (sweep * s) / arcSegs;
+      raw.push([Math.cos(a) * rOut, Math.sin(a) * rOut]);
+    }
+
+    const ccw = ensureCCW(cleanPoly(raw, 1e-5));
+    const inset = safeInset(ccw, slitHalfWidth).pts;
+    const blade = inset.length >= 3 ? ensureCCW(inset) : ccw;
+    if (k % 2 === 0) {
+      polysA.push(blade);
+    } else {
+      polysB.push(blade);
+    }
+  }
+
+  return { polysA, polysB };
 }
 
-function intersectCircleLine(c: PrimCircle, line: PrimLine): Pt[] {
-  const dy = line.y - c.cy;
-  if (Math.abs(dy) > c.r + 1e-6) return [];
-  const dxSq = Math.max(0, c.r * c.r - dy * dy);
-  const dx = Math.sqrt(dxSq);
-  if (dx < 1e-6) return [[c.cx, line.y]];
-  return [
-    [c.cx - dx, line.y],
-    [c.cx + dx, line.y]
-  ];
+// ============================================================================
+// Twin Faceted Diamonds Grid ('dual' — Interlocking 45° Architectural Hubs)
+// ============================================================================
+
+function mergeSortedCuts(raw: number[], minGap: number): number[] {
+  const sorted = raw.slice().sort((a, b) => a - b);
+  const out: number[] = [];
+  for (const v of sorted) {
+    if (out.length === 0 || v - out[out.length - 1] >= minGap) {
+      out.push(v);
+    } else {
+      // Average nearly-coincident cuts so twin diamonds stay perfectly symmetric
+      out[out.length - 1] = (out[out.length - 1] + v) * 0.5;
+    }
+  }
+  return out;
 }
 
 function buildDualGrid(grid: GridState): GridBuildResult {
-  const nRings = Math.max(2, Math.min(6, Math.round(grid.dualRings)));
-  const off = Math.max(0, Math.min(0.62, grid.dualOffset));
-  const rMax = 0.68;
+  const nBands = Math.max(2, Math.min(4, Math.round(grid.dualRings * 0.75)));
+  const off = Math.max(0.06, Math.min(0.56, grid.dualOffset));
+  const rMax = 0.68; // L1 diamond radius: |x ± off| + |y| <= rMax
+  const SQRT1_2 = Math.SQRT1_2;
 
-  const radii: number[] = [];
-  for (let k = 1; k <= nRings; k++) {
-    radii.push((rMax * k) / nRings);
-  }
+  // In 45° rotated coordinates u=(x+y)/√2, v=(x-y)/√2:
+  // Both left (-off, 0) and right (+off, 0) concentric diamonds align to the exact same axes!
+  const halfH = rMax * SQRT1_2;
+  const shift = off * SQRT1_2;
 
-  const circles: PrimCircle[] = [];
-  const guides: Array<{ cx: number; cy: number; r: number }> = [];
-  for (const r of radii) {
-    circles.push({ kind: 'circle', cx: -off, cy: 0, r });
-    guides.push({ cx: -off, cy: 0, r });
-  }
-  if (off > 1e-4) {
-    for (const r of radii) {
-      circles.push({ kind: 'circle', cx: off, cy: 0, r });
-      guides.push({ cx: off, cy: 0, r });
-    }
-  } else {
-    for (const r of radii) {
-      guides.push({ cx: 0, cy: 0, r });
+  const rawCuts: number[] = [];
+  for (const hub of [-shift, shift]) {
+    rawCuts.push(hub);
+    for (let k = 1; k <= nBands; k++) {
+      const d = (halfH * k) / nBands;
+      rawCuts.push(hub - d, hub + d);
     }
   }
+  const cuts = mergeSortedCuts(rawCuts, 0.085);
 
-  const line: PrimLine = { kind: 'line', y: 0, minX: -off - rMax, maxX: off + rMax };
-  const prims: Primitive[] = [...circles, line];
-
-  // Canonical deduplicated vertex table
-  const verts: Pt[] = [];
-  const getVert = (x: number, y: number): number => {
-    const yy = Math.abs(y) < 1e-7 ? 0 : y;
-    const xx = Math.abs(x) < 1e-7 ? 0 : x;
-    for (let i = 0; i < verts.length; i++) {
-      if (Math.hypot(verts[i][0] - xx, verts[i][1] - yy) < 2e-5) {
-        return i;
-      }
+  const uvToXy = (u: number, v: number): Pt => [(u + v) * SQRT1_2, (u - v) * SQRT1_2];
+  const bandOf = (l1Dist: number): number => {
+    for (let k = 1; k <= nBands; k++) {
+      if (l1Dist <= (rMax * k) / nBands + 1e-4) return k - 1;
     }
-    verts.push([xx, yy]);
-    return verts.length - 1;
+    return nBands;
   };
 
-  // Track intersection vertex IDs per primitive
-  const primVerts: number[][] = prims.map(() => []);
-  const addPrimVert = (pi: number, vid: number) => {
-    const arr = primVerts[pi];
-    if (!arr.includes(vid)) arr.push(vid);
-  };
-
-  for (let i = 0; i < prims.length; i++) {
-    for (let j = i + 1; j < prims.length; j++) {
-      const a = prims[i];
-      const b = prims[j];
-      let hits: Pt[] = [];
-      if (a.kind === 'circle' && b.kind === 'circle') {
-        hits = intersectCircleCircle(a, b);
-      } else if (a.kind === 'circle' && b.kind === 'line') {
-        hits = intersectCircleLine(a, b);
-      }
-      for (const h of hits) {
-        const vid = getVert(h[0], h[1]);
-        addPrimVert(i, vid);
-        addPrimVert(j, vid);
-      }
-    }
-  }
-
-  // Split primitives into undirected edges
-  const edges: UndirEdge[] = [];
-  for (let pi = 0; pi < prims.length; pi++) {
-    const prim = prims[pi];
-    const vids = primVerts[pi];
-    if (prim.kind === 'circle') {
-      if (vids.length < 2) continue;
-      const angled = vids
-        .map((vid) => ({
-          vid,
-          a: normAngle(Math.atan2(verts[vid][1] - prim.cy, verts[vid][0] - prim.cx))
-        }))
-        .sort((p, q) => p.a - q.a);
-
-      // Deduplicate identical angles
-      const unique: Array<{ vid: number; a: number }> = [];
-      for (const item of angled) {
-        if (unique.length === 0 || (item.a - unique[unique.length - 1].a > 1e-5 && item.vid !== unique[unique.length - 1].vid)) {
-          unique.push(item);
-        }
-      }
-      if (unique.length >= 2 && TAU - unique[unique.length - 1].a + unique[0].a <= 1e-5) {
-        unique.pop();
-      }
-
-      for (let k = 0; k < unique.length; k++) {
-        const p0 = unique[k];
-        const p1 = unique[(k + 1) % unique.length];
-        if (p0.vid === p1.vid) continue;
-        let sweep = p1.a - p0.a;
-        if (sweep <= 0) sweep += TAU;
-        if (sweep < 1e-5) continue;
-        edges.push({
-          u: p0.vid,
-          v: p1.vid,
-          isArc: true,
-          cx: prim.cx,
-          cy: prim.cy,
-          r: prim.r,
-          thetaU: p0.a,
-          thetaV: p1.a,
-          ccwSweep: sweep
-        });
-      }
-    } else {
-      const sorted = vids.slice().sort((a, b) => verts[a][0] - verts[b][0]);
-      for (let k = 0; k + 1 < sorted.length; k++) {
-        const u = sorted[k];
-        const v = sorted[k + 1];
-        if (u === v) continue;
-        if (Math.hypot(verts[v][0] - verts[u][0], verts[v][1] - verts[u][1]) < 2e-5) continue;
-        edges.push({
-          u,
-          v,
-          isArc: false,
-          cx: 0,
-          cy: 0,
-          r: 0,
-          thetaU: 0,
-          thetaV: 0,
-          ccwSweep: 0
-        });
-      }
-    }
-  }
-
-  // Create directed half-edges
-  const halfEdges: HalfEdge[] = [];
-  const outgoing: number[][] = verts.map(() => []);
-
-  for (let ei = 0; ei < edges.length; ei++) {
-    const e = edges[ei];
-    const id1 = halfEdges.length;
-    const id2 = id1 + 1;
-    let ang1: number;
-    let ang2: number;
-    let curv1: number;
-    let curv2: number;
-
-    if (e.isArc) {
-      ang1 = normAngle(e.thetaU + Math.PI * 0.5); // CCW tangent at u
-      ang2 = normAngle(e.thetaV - Math.PI * 0.5); // CW tangent at v
-      curv1 = 1 / e.r;
-      curv2 = -1 / e.r;
-    } else {
-      const dx = verts[e.v][0] - verts[e.u][0];
-      const dy = verts[e.v][1] - verts[e.u][1];
-      ang1 = normAngle(Math.atan2(dy, dx));
-      ang2 = normAngle(ang1 + Math.PI);
-      curv1 = 0;
-      curv2 = 0;
-    }
-
-    halfEdges.push({ id: id1, u: e.u, v: e.v, twin: id2, outAngle: ang1, curv: curv1, edgeIdx: ei, forward: true });
-    halfEdges.push({ id: id2, u: e.v, v: e.u, twin: id1, outAngle: ang2, curv: curv2, edgeIdx: ei, forward: false });
-    outgoing[e.u].push(id1);
-    outgoing[e.v].push(id2);
-  }
-
-  // Sort outgoing half-edges at every vertex ascending by (angle, curvature)
-  // Ties in tangent angle (tangencies) break by signed curvature so sweeping CW picks highest CCW curvature first!
-  const snapZero = (a: number) => (a < 1e-5 || a > TAU - 1e-5 ? 0 : a);
-  const rank = new Int32Array(halfEdges.length);
-  for (let vi = 0; vi < verts.length; vi++) {
-    const list = outgoing[vi];
-    list.sort((a, b) => {
-      const ha = halfEdges[a];
-      const hb = halfEdges[b];
-      const aa = snapZero(ha.outAngle);
-      const ab = snapZero(hb.outAngle);
-      const diff = aa - ab;
-      if (Math.abs(diff) > 1e-4) return diff;
-      return ha.curv - hb.curv;
-    });
-    for (let k = 0; k < list.length; k++) {
-      rank[list[k]] = k;
-    }
-  }
-
-  // Trace minimal faces (face lies to the LEFT of every half-edge)
-  const visited = new Uint8Array(halfEdges.length);
   const cells: GridCell[] = [];
   const usedKeys = new Set<string>();
-
-  const ringIndex = (dist: number): number => {
-    for (let k = 0; k < radii.length; k++) {
-      if (dist < radii[k] - 1e-6) return k;
+  const snapPoints: Pt[] = [];
+  const snapSet = new Set<string>();
+  const addSnap = (x: number, y: number) => {
+    const k = `${Math.round(x * 1000)}:${Math.round(y * 1000)}`;
+    if (!snapSet.has(k)) {
+      snapSet.add(k);
+      snapPoints.push([x, y]);
     }
-    return radii.length;
   };
 
-  for (let start = 0; start < halfEdges.length; start++) {
-    if (visited[start]) continue;
-    const poly: Pt[] = [];
-    let cur = start;
-    let guard = 0;
-    while (!visited[cur] && guard < halfEdges.length + 4) {
-      visited[cur] = 1;
-      guard++;
-      const h = halfEdges[cur];
-      const e = edges[h.edgeIdx];
+  for (let iu = 0; iu + 1 < cuts.length; iu++) {
+    const u0 = cuts[iu];
+    const u1 = cuts[iu + 1];
+    if (u1 - u0 < 0.04) continue;
 
-      if (e.isArc) {
-        const steps = Math.max(4, Math.ceil(e.ccwSweep / (Math.PI / 28)));
-        if (h.forward) {
-          for (let s = 0; s < steps; s++) {
-            const a = e.thetaU + (e.ccwSweep * s) / steps;
-            poly.push([e.cx + Math.cos(a) * e.r, e.cy + Math.sin(a) * e.r]);
-          }
-        } else {
-          for (let s = 0; s < steps; s++) {
-            const a = e.thetaU + e.ccwSweep * (1 - s / steps);
-            poly.push([e.cx + Math.cos(a) * e.r, e.cy + Math.sin(a) * e.r]);
-          }
-        }
-      } else {
-        poly.push([verts[h.u][0], verts[h.u][1]]);
+    for (let iv = 0; iv + 1 < cuts.length; iv++) {
+      const v0 = cuts[iv];
+      const v1 = cuts[iv + 1];
+      if (v1 - v0 < 0.04) continue;
+
+      const uc = (u0 + u1) * 0.5;
+      const vc = (v0 + v1) * 0.5;
+      const center = uvToXy(uc, vc);
+      const l1L = Math.abs(center[0] + off) + Math.abs(center[1]);
+      const l1R = Math.abs(center[0] - off) + Math.abs(center[1]);
+
+      if (l1L > rMax + 1e-4 && l1R > rMax + 1e-4) continue;
+
+      const pts = ensureCCW([
+        uvToXy(u0, v0),
+        uvToXy(u1, v0),
+        uvToXy(u1, v1),
+        uvToXy(u0, v1)
+      ]);
+      const area = Math.abs(signedArea(pts));
+      if (area < 1e-4) continue;
+
+      for (const p of pts) addSnap(p[0], p[1]);
+
+      const r1 = bandOf(l1L);
+      const r2 = bandOf(l1R);
+      const sy = center[1] >= 0 ? '1' : '0';
+      const sx = center[0] >= 0 ? '1' : '0';
+
+      let key = `d:${r1}:${r2}:${sx}:${sy}`;
+      if (usedKeys.has(key)) {
+        let suffix = 2;
+        while (usedKeys.has(`${key}:${suffix}`)) suffix++;
+        key = `${key}:${suffix}`;
       }
+      usedKeys.add(key);
 
-      const list = outgoing[h.v];
-      const deg = list.length;
-      if (deg === 0) break;
-      const twinPos = rank[h.twin];
-      cur = list[(twinPos - 1 + deg) % deg];
-      if (cur === start) break;
+      cells.push({ key, pts, pt: center, area });
     }
-
-    const cleaned = cleanPoly(poly, 1e-5);
-    const area = signedArea(cleaned);
-    // Keep strictly bounded CCW interior faces (unbounded outer face is CW with negative area)
-    if (area < 1e-4 || cleaned.length < 3) continue;
-
-    const pt = deepInteriorPoint(cleaned);
-    const dL = Math.hypot(pt[0] + off, pt[1]);
-    const dR = Math.hypot(pt[0] - off, pt[1]);
-    const r1 = ringIndex(dL);
-    const r2 = ringIndex(dR);
-    const sy = pt[1] >= 0 ? '1' : '0';
-
-    let key = `d:${r1}:${r2}:${sy}`;
-    if (usedKeys.has(key)) {
-      let suffix = 2;
-      while (usedKeys.has(`${key}:${suffix}`)) suffix++;
-      key = `${key}:${suffix}`;
-    }
-    usedKeys.add(key);
-
-    cells.push({ key, pts: cleaned, pt, area });
   }
 
-  // Deduplicated snap points (all intersection vertices + circle centers)
-  const snapPoints: Pt[] = [...verts];
-  const addSnap = (x: number, y: number) => {
-    for (const s of snapPoints) {
-      if (Math.hypot(s[0] - x, s[1] - y) < 1e-4) return;
-    }
-    snapPoints.push([x, y]);
-  };
   addSnap(0, 0);
   addSnap(-off, 0);
   addSnap(off, 0);
 
-  return { cells, snapPoints, guides: { circles2: guides } };
+  return { cells, snapPoints, guides: { circles2: [] } };
 }
 
 // ============================================================================
@@ -1251,14 +1016,10 @@ export function getPresetGridFill(formId: GridPresetId): {
       const parts = c.key.split(':');
       const r1 = Number(parts[1]);
       const r2 = Number(parts[2]);
-      // Central glowing vesica piscis lens (bold core that stays lively as dualOffset morphs!)
-      if (r1 <= 2 && r2 <= 2 && !(r1 === 2 && r2 === 2)) {
+      // Interlocked central diamond bridge (B) + twin architectural chevron wings (A)
+      if (r1 <= 1 && r2 <= 1) {
         filled[c.key] = 'B';
-      } else if ((r1 === 2 || r1 === 3) && r2 >= 3) {
-        // Bold left outer crescent sweeps
-        filled[c.key] = 'A';
-      } else if ((r2 === 2 || r2 === 3) && r1 >= 3) {
-        // Bold right outer crescent sweeps
+      } else if ((r1 === 2 && r2 >= 2) || (r2 === 2 && r1 >= 2)) {
         filled[c.key] = 'A';
       }
     }

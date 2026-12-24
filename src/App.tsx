@@ -8,6 +8,7 @@ import { ViewportControls } from './components/ViewportControls';
 import { CanvasPartBar } from './components/CanvasPartBar';
 import { UiKitStage, type KitViewportTransform } from './kit/UiKitStage';
 import {
+  buildApertureIrisPolygons,
   generateGridCells,
   getGroupPolygons,
   polygonsToGlyphPaths
@@ -69,6 +70,9 @@ const DetentShell: React.FC = () => {
   const builtGrid = useMemo(() => generateGridCells(grid), [grid]);
 
   const { polysA, polysB } = useMemo(() => {
+    if (formId === 'iris') {
+      return buildApertureIrisPolygons();
+    }
     if (formId === 'custom-svg') {
       const a: [number, number][][] = [];
       const b: [number, number][][] = [];

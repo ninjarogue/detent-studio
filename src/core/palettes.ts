@@ -1,9 +1,9 @@
 import type { PaletteSpec } from './types';
 
 export const CURATED_PALETTES: PaletteSpec[] = [
-  // Signature DETENT Palettes (Ice Glass B + Swiss Mono LED D + Hardware & Tactile Looks)
-  { id: 'ice-glass',  name: 'Ice Glass',  c1: '#eef8ff', c2: '#7dc5e6', c3: '#164252', bg: '#e3f2fa' },
+  // Signature DETENT Palettes (Swiss Mono LED D + Ice Glass B + Hardware & Tactile Looks)
   { id: 'mono',       name: 'Swiss Mono', c1: '#f4f7fb', c2: '#a8d5e5', c3: '#10151d', bg: '#eceef2' },
+  { id: 'ice-glass',  name: 'Ice Glass',  c1: '#eef8ff', c2: '#7dc5e6', c3: '#164252', bg: '#e3f2fa' },
   { id: 'sage-clay',  name: 'Sage Clay',  c1: '#d3e5d0', c2: '#6b9470', c3: '#1e3925', bg: '#e2efe1' },
   { id: 'te-orange',  name: 'Teenage',    c1: '#f5f4ef', c2: '#ff5500', c3: '#16181f', bg: '#f5ece6' },
   { id: 'terracotta', name: 'Terracotta', c1: '#f6d8c8', c2: '#de8363', c3: '#4a2318', bg: '#f8ebe2' },

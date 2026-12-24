@@ -29,8 +29,8 @@ import type {
 } from '../core/types';
 
 const SCULPT_FORMS: Array<{ id: SculptFormId; name: string; tag: string; desc: string }> = [
+  { id: 'iris',        name: 'Aperture Iris',   tag: 'Iris',  desc: '8-blade precision camera shutter — built for LED Matrix' },
   { id: 'chrono-dial', name: 'Chrono Dial',     tag: '3D',    desc: 'Bezel ring + 12 index detents + sweep arc' },
-  { id: 'iris',        name: 'Aperture Iris',   tag: 'Grid',  desc: '12-spoke kinetic shutter — ideal for LED Matrix' },
   { id: 'charms',      name: 'Hardware Tokens', tag: 'Token', desc: '5 sculpted DETENT hardware silhouettes' },
   { id: 'prism',       name: 'Faceted Prism',   tag: 'Grid',  desc: 'Isometric crystal cluster' },
   { id: 'torusknot',   name: 'Sculpted Knot',   tag: '3D',    desc: 'Woven knot + editable rings' },
@@ -53,8 +53,8 @@ const STUDIO_LOOKS: Array<{
   backdrop: 'dark' | 'light' | 'tinted';
   dot: string;
 }> = [
-  { name: 'Ice Glass',  finishId: 'glossy-glass',     paletteId: 'ice-glass',  backdrop: 'tinted', dot: '#7dc5e6' },
   { name: 'LED OLED',   finishId: 'led-matrix',       paletteId: 'mono',       backdrop: 'dark',   dot: '#a8d5e5' },
+  { name: 'Ice Glass',  finishId: 'glossy-glass',     paletteId: 'ice-glass',  backdrop: 'tinted', dot: '#7dc5e6' },
   { name: 'Sage Clay',  finishId: 'mottled-clay',     paletteId: 'sage-clay',  backdrop: 'tinted', dot: '#6b9470' },
   { name: 'Teenage',    finishId: 'editorial-vector', paletteId: 'te-orange',  backdrop: 'tinted', dot: '#ff5500' },
   { name: 'Terracotta', finishId: 'mottled-clay',     paletteId: 'terracotta', backdrop: 'tinted', dot: '#de8363' }
@@ -148,7 +148,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
 
   const handleSelectForm = (id: SculptFormId) => {
     setFormId(id);
-    if (id === 'iris' || id === 'prism') {
+    if (id === 'prism') {
       const preset = getPresetGridFill(id);
       setGrid((prevGrid) => ({
         ...prevGrid,
@@ -156,6 +156,10 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
         filled: preset.filled,
         arcStrokes: []
       }));
+      if (motion.behavior === 'cycle') {
+        setMotion((m) => ({ ...m, behavior: 'spin' }));
+      }
+    } else if (id === 'iris') {
       if (motion.behavior === 'cycle') {
         setMotion((m) => ({ ...m, behavior: 'spin' }));
       }
@@ -167,6 +171,17 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
     } else if (id === 'charms') {
       setMotion((m) => ({ ...m, behavior: 'cycle' }));
     }
+  };
+
+  const handleOpenDualStarter = () => {
+    const preset = getPresetGridFill('venn');
+    setFormId('custom-grid');
+    setGrid((prevGrid) => ({
+      ...prevGrid,
+      ...preset.gridPatch,
+      filled: preset.filled,
+      arcStrokes: []
+    }));
   };
 
   const handleAiShape = async () => {
@@ -256,7 +271,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
       }`}
     >
       <div className="overflow-y-auto hud-scroll space-y-3 pr-0.5 flex-1">
-        {/* STEP 1: SHAPE (Beveled Charms | 3D Forms | 2D Grid | AI/SVG) */}
+        {/* STEP 1: SHAPE (Aperture Iris | Chrono Dial | Hardware Tokens | 2D Grid | AI/SVG) */}
         {signalsStep === 'shape' && (
           <div className="space-y-2.5">
             <div>
@@ -280,8 +295,8 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                   data-stab={id}
                   onClick={() => {
                     setShapeTab(id);
-                    if (id === 'grid' && !['iris', 'prism', 'custom-grid'].includes(formId)) {
-                      handleSelectForm('iris');
+                    if (id === 'grid' && !['prism', 'custom-grid'].includes(formId)) {
+                      handleOpenDualStarter();
                     }
                   }}
                   className="tactile h-7 rounded-lg text-xs font-medium cursor-pointer"
@@ -320,7 +335,13 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                         </div>
                         <div className="text-[10px] mt-0.5 flex items-center justify-between" style={{ color: 'var(--st-muted)' }}>
                           <span>
-                            {f.tag === '3D' ? '3D Parts' : f.tag === 'Token' ? '5 Tokens' : '2D Grid'}
+                            {f.tag === '3D'
+                              ? '3D Parts'
+                              : f.tag === 'Token'
+                                ? '5 Tokens'
+                                : f.tag === 'Iris'
+                                  ? '8 Blades'
+                                  : '2D Grid'}
                           </span>
                         </div>
                       </button>
@@ -328,7 +349,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                   })}
                 </div>
 
-                {/* Quick Signature Studio Looks (Ice Glass B, LED OLED D, Sage Clay, Teenage, Terracotta) */}
+                {/* Quick Signature Studio Looks (LED OLED D, Ice Glass B, Sage Clay, Teenage, Terracotta) */}
                 <div className="space-y-1 pt-2 border-t" style={{ borderColor: 'var(--st-rim)' }}>
                   <span className="text-[11px] font-medium block" style={{ color: 'var(--st-muted)' }}>
                     Studio Looks
@@ -396,7 +417,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                   <PartsInspector />
                 ) : (
                   <p className="text-[11px] px-1 leading-relaxed" style={{ color: 'var(--st-muted)' }}>
-                    Tip: try <strong>LED OLED</strong> above for dot-matrix iris blades, or switch to <strong>Grid</strong> to paint individual cells.
+                    Tip: switch to <strong>Ice Glass</strong> + <strong>Chrono Dial</strong> for translucent cel glass, or open <strong>Grid</strong> to paint on Twin Diamonds.
                   </p>
                 )}
               </div>
@@ -420,8 +441,12 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                       type="button"
                       data-gmode={m}
                       onClick={() => {
-                        setFormId('custom-grid');
-                        setGrid((prevGrid) => ({ ...prevGrid, mode: m, filled: {}, arcStrokes: [] }));
+                        if (m === 'dual') {
+                          handleOpenDualStarter();
+                        } else {
+                          setFormId('custom-grid');
+                          setGrid((prevGrid) => ({ ...prevGrid, mode: m, filled: {}, arcStrokes: [] }));
+                        }
                       }}
                       className="tactile h-6 rounded-lg text-[11px] font-medium cursor-pointer"
                       style={{

@@ -22,17 +22,17 @@ import {
   createAddedPart,
   createFormParts,
   nextPartId,
-  partsToGlyphPaths,
   type PartKind,
   type ScenePart
 } from '../signals/partsModel';
+import { buildApertureIrisPolygons, polygonsToGlyphPaths } from '../signals/gridEngine';
 
-const STORAGE_KEY = 'detent_studio_v3';
+const STORAGE_KEY = 'detent_studio_v4';
 
 const DEFAULT_GRID: GridState = {
-  mode: 'polar',
+  mode: 'dual',
   tool: 'cells',
-  symmetry: 'radial',
+  symmetry: 'mirror',
   activeGroup: 'A',
   dualOffset: 0.30,
   dualRings: 4,
@@ -61,20 +61,19 @@ const DEFAULT_FEEL: FeelTokens = {
 
 const DEFAULT_MOTION: MotionState = {
   behavior: 'spin',
-  speed: 0.44,
-  tilt: 12,
+  speed: 0.38,
+  tilt: 10,
   agentState: 'idle'
 };
 
-const DEFAULT_CHRONO_PARTS = createFormParts('chrono-dial');
-const CHRONO_GLYPH = partsToGlyphPaths(DEFAULT_CHRONO_PARTS);
+const DEFAULT_IRIS = buildApertureIrisPolygons();
 
 const DEFAULT_SAVED_SIGNAL: SavedSignal = {
-  id: 'sig-chrono-dial-default',
-  name: 'Chrono Dial',
-  formId: 'chrono-dial',
-  glyphPathsA: CHRONO_GLYPH.a,
-  glyphPathsB: CHRONO_GLYPH.b,
+  id: 'sig-aperture-iris-default',
+  name: 'Aperture Iris',
+  formId: 'iris',
+  glyphPathsA: polygonsToGlyphPaths(DEFAULT_IRIS.polysA),
+  glyphPathsB: polygonsToGlyphPaths(DEFAULT_IRIS.polysB),
   behavior: 'spin',
   createdAt: Date.now()
 };
@@ -191,7 +190,7 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const persisted = loadPersisted();
   const hashManifest = loadHashManifest();
 
-  const [backdrop, setBackdrop] = useState<CanvasBackdrop>('tinted');
+  const [backdrop, setBackdrop] = useState<CanvasBackdrop>('dark');
   const dark = backdrop === 'dark';
   const setDark = useCallback((v: boolean) => setBackdrop(v ? 'dark' : 'light'), []);
 
@@ -205,7 +204,7 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [customFinishes, setCustomFinishes] = useState<FinishSpec[]>(persisted.customFinishes || []);
   const [palette, setPalette] = useState<PaletteSpec>(hashManifest?.palette || CURATED_PALETTES[0]);
 
-  const [formId, setFormId] = useState<SculptFormId>('chrono-dial');
+  const [formId, setFormId] = useState<SculptFormId>('iris');
   const [charmMode, setCharmMode] = useState<CharmSelection>('cycle');
   const [grid, setGrid] = useState<GridState>(DEFAULT_GRID);
   const [customSvgPolygons, setCustomSvgPolygons] = useState<[number, number][][]>([]);

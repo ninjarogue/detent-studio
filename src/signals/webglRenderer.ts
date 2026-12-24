@@ -501,26 +501,26 @@ void main() {
     float outA = 0.0;
 
     if (cellSample.a > 0.35) {
-      float cLum = clamp((luma(cellSample.rgb) - 0.5) * uContrast + 0.5, 0.0, 1.0);
-      // Diode brightness/size responds to surface lighting & subtle phosphor pulse
-      float ledOn = smoothstep(0.08, 0.92, cLum);
-      float diodeR = mix(0.17, 0.42, ledOn);
-      float litMask = 1.0 - smoothstep(diodeR - 0.05, diodeR + 0.035, dist);
-      float socketMask = 1.0 - smoothstep(0.36, 0.43, dist);
+      float cLum = clamp((luma(cellSample.rgb) - 0.46) * uContrast + 0.54, 0.0, 1.0);
+      // Diode brightness/size responds to surface lighting & crisp OLED dot gradation
+      float ledOn = smoothstep(0.06, 0.88, cLum);
+      float diodeR = mix(0.18, 0.41, ledOn);
+      float litMask = 1.0 - smoothstep(diodeR - 0.045, diodeR + 0.032, dist);
+      float socketMask = 1.0 - smoothstep(0.35, 0.42, dist);
 
-      // Subtle dark diode housing inside sculpture silhouette, bright crisp lit diode core!
-      vec3 socketCol = mix(uC3, vec3(0.04, 0.045, 0.06), 0.72);
-      vec3 diodeCol = mix(cellSample.rgb, mix(uC1, uC2, 0.25), 0.16) * (0.95 + 0.38 * ledOn);
+      // Subtle dark diode housing on dark OLED panels, razor-crisp glowing diode core!
+      vec3 socketCol = mix(uC3, vec3(0.03, 0.035, 0.05), 0.78);
+      vec3 diodeCol = mix(cellSample.rgb, mix(uC1, uC2, 0.28), 0.22) * (1.02 + 0.42 * ledOn);
       // Micro specular highlight dot on each glass diode dome
-      float dome = exp(-dot(cellLocal - vec2(-0.08, 0.09), cellLocal - vec2(-0.08, 0.09)) * 45.0);
-      diodeCol += uC1 * dome * 0.22 * ledOn;
+      float dome = exp(-dot(cellLocal - vec2(-0.07, 0.08), cellLocal - vec2(-0.07, 0.08)) * 42.0);
+      diodeCol += uC1 * dome * 0.28 * ledOn;
 
       if (litMask > 0.005) {
         outRgb = clamp(diodeCol, 0.0, 1.0);
         outA = litMask;
       } else if (socketMask > 0.005 && uBase != 2) {
         outRgb = socketCol;
-        outA = socketMask * 0.62;
+        outA = socketMask * (uDark > 0.5 ? 0.22 : 0.52);
       }
 
       // CAD Wire highlights rim diodes cleanly
