@@ -5,6 +5,7 @@ import { SignalsStepPanel } from './components/SignalsStepPanel';
 import { KitStepPanel } from './components/KitStepPanel';
 import { BottomDock } from './components/BottomDock';
 import { ViewportControls } from './components/ViewportControls';
+import { CanvasPartBar } from './components/CanvasPartBar';
 import { UiKitStage, type KitViewportTransform } from './kit/UiKitStage';
 import {
   generateGridCells,
@@ -12,8 +13,8 @@ import {
   getPresetGridFill,
   polygonsToGlyphPaths
 } from './signals/gridEngine';
+import { isPartsForm, partsToGlyphPaths } from './signals/partsModel';
 import { DetentWebGLRenderer } from './signals/webglRenderer';
-import { Edit3DUxLab } from './lab/Edit3DUxLab';
 import type { SculptFormId } from './core/types';
 
 const DEFAULT_KIT_VIEW: KitViewportTransform = { scale: 1.08, x: 0, y: 0 };
@@ -27,30 +28,6 @@ const FORM_DISPLAY_NAMES: Record<SculptFormId, string> = {
   orb: 'Orbital Core',
   'custom-grid': 'Custom Grid',
   'custom-svg': 'Custom SVG'
-};
-
-// Bespoke 0..24 vector silhouettes for procedural 3D forms when worn inside 0-WebGL DOM UI Kit
-const PROCEDURAL_GLYPHS: Partial<Record<SculptFormId, { a: string[]; b: string[] }>> = {
-  torusknot: {
-    a: [
-      'M12 3.2 C16.9 3.2 20.6 7.1 19.6 11.4 C18.8 14.9 14.9 15.8 12 13.6 C9.1 11.4 5.2 12.3 4.4 15.8 C3.5 19.5 7.4 20.8 12 20.8 C16.6 20.8 20.5 19.5 19.6 15.8'
-    ],
-    b: ['M12 7.5 A4.5 4.5 0 1 1 11.99 7.5 Z']
-  },
-  gyro: {
-    a: [
-      'M12 2.8 A9.2 9.2 0 1 0 12 21.2 A9.2 9.2 0 1 0 12 2.8 M12 5.4 A6.6 6.6 0 1 1 12 18.6 A6.6 6.6 0 1 1 12 5.4 Z'
-    ],
-    b: ['M12 7.2 A4.8 4.8 0 1 0 12 16.8 A4.8 4.8 0 1 0 12 7.2 Z']
-  },
-  orb: {
-    a: ['M12 6.8 A5.2 5.2 0 1 0 12 17.2 A5.2 5.2 0 1 0 12 6.8 Z'],
-    b: [
-      'M4.2 12 A2 2 0 1 0 4.21 12 Z',
-      'M19.8 12 A2 2 0 1 0 19.81 12 Z',
-      'M12 3.4 A1.8 1.8 0 1 0 12.01 3.4 Z'
-    ]
-  }
 };
 
 const DetentShell: React.FC = () => {
@@ -67,6 +44,11 @@ const DetentShell: React.FC = () => {
     motion,
     paused,
     setPaused,
+    parts,
+    selectedPartId,
+    setSelectedPartId,
+    hoveredPartId,
+    setHoveredPartId,
     commitSignalToKit
   } = useDetent();
 
@@ -83,6 +65,8 @@ const DetentShell: React.FC = () => {
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 820 : true
   );
+
+  const partsActive = isPartsForm(formId);
 
   // Track viewport width for gentle Signals camera horizontal framing bias
   useEffect(() => {
@@ -147,6 +131,10 @@ const DetentShell: React.FC = () => {
       setWebglError(null);
       renderer.setNavMode(signalsPanMode ? 'pan' : 'orbit');
       renderer.setOnZoomChange((pct) => setSignalsZoomPct(pct));
+      renderer.setOnPartPick(
+        (id) => setSelectedPartId(id),
+        (id) => setHoveredPartId(id)
+      );
       renderer.setGridPolygons(polysA, polysB, {
         gap: grid.gap,
         depth: grid.depth,
@@ -159,7 +147,11 @@ const DetentShell: React.FC = () => {
         motion,
         dark,
         paused,
-        panelBias: panelOpen && isDesktop ? -0.46 : 0
+        panelBias: panelOpen && isDesktop ? -0.46 : 0,
+        parts: partsActive ? parts : undefined,
+        selectedPartId: partsActive ? selectedPartId : null,
+        hoveredPartId: partsActive ? hoveredPartId : null,
+        enablePicking: partsActive
       });
       renderer.start();
     } catch (err) {
@@ -192,7 +184,7 @@ const DetentShell: React.FC = () => {
     });
   }, [studio, polysA, polysB, grid.gap, grid.depth, grid.bevel]);
 
-  // Push live scene/finish/palette/motion updates to WebGL2 renderer
+  // Push live scene/finish/palette/motion/parts updates to WebGL2 renderer
   useEffect(() => {
     const r = rendererRef.current;
     if (!r || studio !== 'signals') return;
@@ -203,9 +195,27 @@ const DetentShell: React.FC = () => {
       motion,
       dark,
       paused,
-      panelBias: panelOpen && isDesktop ? -0.46 : 0
+      panelBias: panelOpen && isDesktop ? -0.46 : 0,
+      parts: partsActive ? parts : undefined,
+      selectedPartId: partsActive ? selectedPartId : null,
+      hoveredPartId: partsActive ? hoveredPartId : null,
+      enablePicking: partsActive
     });
-  }, [studio, formId, finish, palette, motion, dark, paused, panelOpen, isDesktop]);
+  }, [
+    studio,
+    formId,
+    finish,
+    palette,
+    motion,
+    dark,
+    paused,
+    panelOpen,
+    isDesktop,
+    partsActive,
+    parts,
+    selectedPartId,
+    hoveredPartId
+  ]);
 
   // Unified zoom & pan handlers for active studio
   const handleZoomIn = useCallback(() => {
@@ -246,7 +256,7 @@ const DetentShell: React.FC = () => {
     }
   }, [studio]);
 
-  // Keyboard shortcuts: Space pause (Signals), +/- zoom, 0 reset, H hand-pan toggle
+  // Keyboard shortcuts: Space pause (Signals), +/- zoom, 0 reset, H hand-pan toggle, Esc deselect part
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -255,6 +265,10 @@ const DetentShell: React.FC = () => {
       if (studio === 'signals' && e.code === 'Space' && tag !== 'BUTTON') {
         e.preventDefault();
         setPaused(!paused);
+        return;
+      }
+      if (e.key === 'Escape' && partsActive && selectedPartId) {
+        setSelectedPartId(null);
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -275,7 +289,18 @@ const DetentShell: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [studio, paused, setPaused, handleZoomIn, handleZoomOut, handleResetView, handleTogglePanMode]);
+  }, [
+    studio,
+    paused,
+    setPaused,
+    partsActive,
+    selectedPartId,
+    setSelectedPartId,
+    handleZoomIn,
+    handleZoomOut,
+    handleResetView,
+    handleTogglePanMode
+  ]);
 
   const handleCapturePng = useCallback(() => {
     return rendererRef.current?.capturePng() || '';
@@ -290,11 +315,11 @@ const DetentShell: React.FC = () => {
     }
   }, []);
 
-  // The Magic Bridge: carry active custom Signal + live Finish + Palette straight into UI Kit!
+  // The Magic Bridge: carry active custom Signal (Grid, SVG, or Edited 3D Parts!) straight into UI Kit!
   const handleWearInKit = useCallback(() => {
-    const proc = PROCEDURAL_GLYPHS[formId];
-    const glyphPathsA = proc ? proc.a : polygonsToGlyphPaths(polysA);
-    const glyphPathsB = proc ? proc.b : polygonsToGlyphPaths(polysB);
+    const synthParts = partsActive ? partsToGlyphPaths(parts) : null;
+    const glyphPathsA = synthParts ? synthParts.a : polygonsToGlyphPaths(polysA);
+    const glyphPathsB = synthParts ? synthParts.b : polygonsToGlyphPaths(polysB);
     const previewDataUrl = rendererRef.current?.capturePng() || undefined;
 
     const baseName = FORM_DISPLAY_NAMES[formId] || 'Custom Signal';
@@ -318,10 +343,12 @@ const DetentShell: React.FC = () => {
       },
       true
     );
-  }, [formId, polysA, polysB, grid.mode, motion.behavior, commitSignalToKit]);
+  }, [partsActive, parts, formId, polysA, polysB, grid.mode, motion.behavior, commitSignalToKit]);
 
   const activeZoomPct =
-    studio === 'signals' ? signalsZoomPct : Math.round((kitTransform.scale / DEFAULT_KIT_VIEW.scale) * 100);
+    studio === 'signals'
+      ? signalsZoomPct
+      : Math.round((kitTransform.scale / DEFAULT_KIT_VIEW.scale) * 100);
   const activePanMode = studio === 'signals' ? signalsPanMode : kitPanMode;
 
   return (
@@ -329,7 +356,7 @@ const DetentShell: React.FC = () => {
       {/* Top Bar: Brand + Signals | UI Kit Switcher + Centered 4-Step Flow + Theme */}
       <TopBar onResetCamera={handleResetView} />
 
-      {/* STUDIO 1: DETENT SIGNALS (Hidden 3D Graphic Engine + 2D Grid + 6-State Agent Signals) */}
+      {/* STUDIO 1: DETENT SIGNALS (Hidden 3D Graphic Engine + Composable Parts + 2D Grid + 6-State Signals) */}
       {studio === 'signals' && (
         <>
           <main
@@ -340,7 +367,11 @@ const DetentShell: React.FC = () => {
               ref={canvasRef}
               id="signals-canvas"
               className={`block w-full h-full touch-none ${
-                signalsPanMode ? 'cursor-move' : 'cursor-grab active:cursor-grabbing'
+                signalsPanMode
+                  ? 'cursor-move'
+                  : partsActive && hoveredPartId
+                    ? 'cursor-pointer'
+                    : 'cursor-grab active:cursor-grabbing'
               }`}
             />
 
@@ -358,6 +389,9 @@ const DetentShell: React.FC = () => {
               </div>
             )}
           </main>
+
+          {/* Option 3: Floating Contextual Quick-Action Pill when editing 3D Parts */}
+          {partsActive && <CanvasPartBar />}
 
           <SignalsStepPanel
             builtGrid={builtGrid}
@@ -400,39 +434,10 @@ const DetentShell: React.FC = () => {
   );
 };
 
-function isUxLabRoute(): boolean {
-  if (typeof window === 'undefined') return false;
-  return (
-    window.location.pathname.replace(/\/+$/, '') === '/ux-lab' ||
-    new URLSearchParams(window.location.search).get('lab') === 'edit3d'
-  );
-}
-
-export const App: React.FC = () => {
-  const [inLab, setInLab] = useState(isUxLabRoute);
-
-  useEffect(() => {
-    const onPop = () => setInLab(isUxLabRoute());
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, []);
-
-  if (inLab) {
-    return (
-      <Edit3DUxLab
-        onExitLab={() => {
-          window.history.pushState({}, '', '/');
-          setInLab(false);
-        }}
-      />
-    );
-  }
-
-  return (
-    <DetentProvider>
-      <DetentShell />
-    </DetentProvider>
-  );
-};
+export const App: React.FC = () => (
+  <DetentProvider>
+    <DetentShell />
+  </DetentProvider>
+);
 
 export default App;

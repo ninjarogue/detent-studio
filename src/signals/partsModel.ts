@@ -304,3 +304,78 @@ export function createAddedPart(kind: PartKind, existingCount: number): ScenePar
     spinAxis: 'y'
   };
 }
+
+export function isPartsForm(formId: string): formId is 'torusknot' | 'gyro' | 'orb' {
+  return formId === 'torusknot' || formId === 'gyro' || formId === 'orb';
+}
+
+/**
+ * Synthesizes crisp 0..24 SVG silhouette paths from visible composable 3D SceneParts
+ * so custom outer rings, kinetic arcs, orbit nodes, spheres, and knots transfer authentically
+ * into the 0-WebGL DOM UI Kit.
+ */
+export function partsToGlyphPaths(parts: ScenePart[]): { a: string[]; b: string[] } {
+  const a: string[] = [];
+  const b: string[] = [];
+  const fmt = (v: number) => v.toFixed(2).replace(/\.?0+$/, '');
+
+  for (const p of parts) {
+    if (!p.visible) continue;
+    const target = p.group === 'A' ? a : b;
+    const sc = Math.max(0.4, Math.min(1.6, p.scale));
+
+    if (p.kind === 'ring') {
+      const rOuter = Math.max(3.2, Math.min(10.5, p.radius * 7.2 * sc));
+      const strokeW = Math.max(0.9, Math.min(2.6, p.thickness * 26 * sc));
+      const rInner = Math.max(1.5, rOuter - strokeW);
+      if (p.arcSweep >= 0.99) {
+        target.push(
+          `M12 ${fmt(12 - rOuter)} A${fmt(rOuter)} ${fmt(rOuter)} 0 1 0 12 ${fmt(12 + rOuter)} A${fmt(rOuter)} ${fmt(rOuter)} 0 1 0 12 ${fmt(12 - rOuter)} M12 ${fmt(12 - rInner)} A${fmt(rInner)} ${fmt(rInner)} 0 1 1 12 ${fmt(12 + rInner)} A${fmt(rInner)} ${fmt(rInner)} 0 1 1 12 ${fmt(12 - rInner)} Z`
+        );
+      } else {
+        const sweepRad = Math.max(0.18, Math.min(0.98, p.arcSweep)) * Math.PI * 2;
+        const a0 = -Math.PI * 0.5 - sweepRad * 0.5;
+        const a1 = a0 + sweepRad;
+        const largeArc = sweepRad > Math.PI ? 1 : 0;
+        const ox0 = 12 + Math.cos(a0) * rOuter;
+        const oy0 = 12 + Math.sin(a0) * rOuter;
+        const ox1 = 12 + Math.cos(a1) * rOuter;
+        const oy1 = 12 + Math.sin(a1) * rOuter;
+        const ix1 = 12 + Math.cos(a1) * rInner;
+        const iy1 = 12 + Math.sin(a1) * rInner;
+        const ix0 = 12 + Math.cos(a0) * rInner;
+        const iy0 = 12 + Math.sin(a0) * rInner;
+        target.push(
+          `M${fmt(ox0)} ${fmt(oy0)} A${fmt(rOuter)} ${fmt(rOuter)} 0 ${largeArc} 1 ${fmt(ox1)} ${fmt(oy1)} L${fmt(ix1)} ${fmt(iy1)} A${fmt(rInner)} ${fmt(rInner)} 0 ${largeArc} 0 ${fmt(ix0)} ${fmt(iy0)} Z`
+        );
+      }
+    } else if (p.kind === 'sphere') {
+      const r = Math.max(1.8, Math.min(8.0, p.radius * 10.5 * sc));
+      target.push(
+        `M12 ${fmt(12 - r)} A${fmt(r)} ${fmt(r)} 0 1 0 12 ${fmt(12 + r)} A${fmt(r)} ${fmt(r)} 0 1 0 12 ${fmt(12 - r)} Z`
+      );
+    } else if (p.kind === 'beads') {
+      const orbitR = Math.max(3.5, Math.min(9.8, p.radius * 7.6 * sc));
+      const br = Math.max(0.9, Math.min(2.2, p.thickness * 18 * sc));
+      const cnt = Math.max(3, Math.min(12, Math.round(p.count)));
+      for (let i = 0; i < cnt; i++) {
+        const ang = (Math.PI * 2 * i) / cnt - Math.PI * 0.5;
+        const cx = 12 + Math.cos(ang) * orbitR;
+        const cy = 12 + Math.sin(ang) * orbitR;
+        target.push(
+          `M${fmt(cx)} ${fmt(cy - br)} A${fmt(br)} ${fmt(br)} 0 1 0 ${fmt(cx)} ${fmt(cy + br)} A${fmt(br)} ${fmt(br)} 0 1 0 ${fmt(cx)} ${fmt(cy - br)} Z`
+        );
+      }
+    } else {
+      // Parametric knot rosette silhouette
+      const kScale = Math.max(0.55, Math.min(1.25, (p.radius / 0.76) * sc));
+      const r = 5.6 * kScale;
+      const rIn = Math.max(1.6, r - 2.3 * kScale);
+      target.push(
+        `M12 ${fmt(12 - r)} C${fmt(12 + r * 0.85)} ${fmt(12 - r)} ${fmt(12 + r)} ${fmt(12 - r * 0.25)} ${fmt(12 + r * 0.72)} ${fmt(12 + r * 0.3)} C${fmt(12 + r * 0.35)} ${fmt(12 + r * 0.95)} ${fmt(12 - r * 0.35)} ${fmt(12 + r * 0.95)} ${fmt(12 - r * 0.72)} ${fmt(12 + r * 0.3)} C${fmt(12 - r)} ${fmt(12 - r * 0.25)} ${fmt(12 - r * 0.85)} ${fmt(12 - r)} 12 ${fmt(12 - r)} M12 ${fmt(12 - rIn)} A${fmt(rIn)} ${fmt(rIn)} 0 1 1 12 ${fmt(12 + rIn)} A${fmt(rIn)} ${fmt(rIn)} 0 1 1 12 ${fmt(12 - rIn)} Z`
+      );
+    }
+  }
+
+  return { a, b };
+}

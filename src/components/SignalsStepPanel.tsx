@@ -5,11 +5,13 @@ import { computeRuntimeBudget } from '../core/finishes';
 import { FinishPanel } from './FinishPanel';
 import { OpticSlider } from './OpticSlider';
 import { Grid2DCanvas } from './Grid2DCanvas';
+import { PartsInspector } from './PartsInspector';
 import {
   getPresetGridFill,
   parseSvgToPolygons,
   type GridBuildResult
 } from '../signals/gridEngine';
+import { isPartsForm } from '../signals/partsModel';
 import {
   generateAnimatedSvgSignal,
   generateDesignMd,
@@ -24,13 +26,13 @@ import type {
   SignalsStep
 } from '../core/types';
 
-const SCULPT_FORMS: Array<{ id: SculptFormId; name: string; desc: string }> = [
-  { id: 'venn',      name: 'Venn Crescents', desc: 'Dual-grid interlocking beveled rings' },
-  { id: 'iris',      name: 'Aperture Iris',  desc: '12-spoke kinetic shutter blades' },
-  { id: 'prism',     name: 'Faceted Prism',  desc: 'Isometric crystal cluster' },
-  { id: 'torusknot', name: 'Sculpted Knot',  desc: 'Continuous twisting loop' },
-  { id: 'gyro',      name: 'Double Gyro',    desc: 'Nested orbital precision rings' },
-  { id: 'orb',       name: 'Orbital Core',   desc: 'Central sphere + orbiting nodes' }
+const SCULPT_FORMS: Array<{ id: SculptFormId; name: string; tag: string; desc: string }> = [
+  { id: 'venn',      name: 'Venn Crescents', tag: 'Grid',  desc: 'Dual-grid interlocking rings' },
+  { id: 'iris',      name: 'Aperture Iris',  tag: 'Grid',  desc: '12-spoke kinetic shutter' },
+  { id: 'prism',     name: 'Faceted Prism',  tag: 'Grid',  desc: 'Isometric crystal cluster' },
+  { id: 'torusknot', name: 'Sculpted Knot',  tag: '3D',    desc: 'Woven knot + editable rings' },
+  { id: 'gyro',      name: 'Double Gyro',    tag: '3D',    desc: 'Nested orbital precision rings' },
+  { id: 'orb',       name: 'Orbital Core',   tag: '3D',    desc: 'Core sphere + satellite nodes' }
 ];
 
 const BEHAVIORS: Array<{ id: MotionBehavior; name: string }> = [
@@ -90,6 +92,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
     feel,
     motion,
     setMotion,
+    loadPartsPreset,
     activeSignal
   } = useDetent();
 
@@ -121,6 +124,8 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
         filled: preset.filled,
         arcStrokes: []
       }));
+    } else if (isPartsForm(id)) {
+      loadPartsPreset(id);
     }
   };
 
@@ -242,30 +247,43 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
             </div>
 
             {shapeTab === 'forms' && (
-              <div className="space-y-1.5">
-                {SCULPT_FORMS.map((f) => {
-                  const on = formId === f.id;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      data-form={f.id}
-                      onClick={() => handleSelectForm(f.id)}
-                      className="tactile tactile-subtle w-full text-left px-3 py-2 rounded-xl cursor-pointer block"
-                      style={{
-                        background: on ? 'var(--st-subtle-hover)' : 'transparent',
-                        border: on ? '1px solid var(--st-rim-bright)' : '1px solid var(--st-rim)'
-                      }}
-                    >
-                      <div className="text-xs font-medium" style={{ color: 'var(--st-ink)' }}>
-                        {f.name}
-                      </div>
-                      <div className="text-[11px] mt-0.5" style={{ color: 'var(--st-muted)' }}>
-                        {f.desc}
-                      </div>
-                    </button>
-                  );
-                })}
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-1.5">
+                  {SCULPT_FORMS.map((f) => {
+                    const on = formId === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        data-form={f.id}
+                        onClick={() => handleSelectForm(f.id)}
+                        className="tactile tactile-subtle text-left px-2.5 py-2 rounded-xl cursor-pointer block"
+                        style={{
+                          background: on ? 'var(--st-subtle-hover)' : 'transparent',
+                          border: on ? '1px solid var(--st-rim-bright)' : '1px solid var(--st-rim)'
+                        }}
+                        title={f.desc}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11.5px] font-medium truncate" style={{ color: 'var(--st-ink)' }}>
+                            {f.name}
+                          </span>
+                        </div>
+                        <div className="text-[10px] mt-0.5 flex items-center justify-between" style={{ color: 'var(--st-muted)' }}>
+                          <span>{f.tag === '3D' ? '3D Parts' : '2D Grid'}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {isPartsForm(formId) ? (
+                  <PartsInspector />
+                ) : (
+                  <p className="text-[11px] px-1 leading-relaxed" style={{ color: 'var(--st-muted)' }}>
+                    Tip: switch to <strong>Grid</strong> to paint individual cells or draw arcs, or pick <strong>Sculpted Knot / Gyro / Orb</strong> to edit 3D rings directly on canvas.
+                  </p>
+                )}
               </div>
             )}
 

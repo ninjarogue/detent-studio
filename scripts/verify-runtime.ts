@@ -41,12 +41,12 @@ async function run(): Promise<void> {
   }
   console.log(`  ✓ GET / + ${assetMatches.length} static assets (200 OK)`);
 
-  // 2. SPA fallback route /ux-lab
-  const labResp = await fetch(`${BASE_URL}/ux-lab`);
-  assert(labResp.status === 200, `GET /ux-lab returned ${labResp.status}`);
-  const labHtml = await labResp.text();
-  assert(labHtml.includes('<div id="root"></div>'), 'GET /ux-lab did not return SPA shell');
-  console.log('  ✓ GET /ux-lab SPA fallback (200 OK)');
+  // 2. SPA fallback route
+  const spaResp = await fetch(`${BASE_URL}/kit`);
+  assert(spaResp.status === 200, `GET /kit returned ${spaResp.status}`);
+  const spaHtml = await spaResp.text();
+  assert(spaHtml.includes('<div id="root"></div>'), 'GET /kit did not return SPA shell');
+  console.log('  ✓ GET /kit SPA fallback (200 OK)');
 
   // 3. GET /api/health
   const healthResp = await fetch(`${BASE_URL}/api/health`);

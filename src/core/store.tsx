@@ -16,6 +16,13 @@ import type {
 } from './types';
 import { CURATED_PALETTES } from './palettes';
 import { CURATED_FINISHES } from './finishes';
+import {
+  createAddedPart,
+  createFormParts,
+  nextPartId,
+  type PartKind,
+  type ScenePart
+} from '../signals/partsModel';
 
 const STORAGE_KEY = 'detent_studio_v1';
 
@@ -107,6 +114,18 @@ export interface DetentContextValue {
   paused: boolean;
   setPaused: (v: boolean) => void;
 
+  // Option 3: Composable 3D Scene Parts + Direct Canvas Pick state
+  parts: ScenePart[];
+  selectedPartId: string | null;
+  setSelectedPartId: (id: string | null) => void;
+  hoveredPartId: string | null;
+  setHoveredPartId: (id: string | null) => void;
+  loadPartsPreset: (preset: 'torusknot' | 'gyro' | 'orb') => void;
+  updatePart: (id: string, patch: Partial<ScenePart>) => void;
+  addPart: (kind: PartKind) => void;
+  duplicatePart: (id: string) => void;
+  deletePart: (id: string) => void;
+
   // Signals <-> UI Kit Handoff Spine!
   savedSignals: SavedSignal[];
   activeSignal: SavedSignal;
@@ -182,6 +201,11 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [motion, setMotion] = useState<MotionState>(hashManifest?.motion || DEFAULT_MOTION);
   const [paused, setPaused] = useState(false);
 
+  // Composable 3D parts for procedural forms (torusknot | gyro | orb)
+  const [parts, setParts] = useState<ScenePart[]>(() => createFormParts('torusknot'));
+  const [selectedPartId, setSelectedPartId] = useState<string | null>('part-knot-ring');
+  const [hoveredPartId, setHoveredPartId] = useState<string | null>(null);
+
   const [savedSignals, setSavedSignals] = useState<SavedSignal[]>(
     persisted.savedSignals?.length ? persisted.savedSignals : [DEFAULT_SAVED_SIGNAL]
   );
@@ -243,6 +267,52 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const deleteCustomFinish = useCallback((id: string) => {
     setCustomFinishes((prev) => prev.filter((x) => x.id !== id));
+  }, []);
+
+  const loadPartsPreset = useCallback((preset: 'torusknot' | 'gyro' | 'orb') => {
+    const next = createFormParts(preset);
+    setParts(next);
+    const firstRing = next.find((p) => p.kind === 'ring');
+    setSelectedPartId(firstRing?.id || next[0]?.id || null);
+    setHoveredPartId(null);
+  }, []);
+
+  const updatePart = useCallback((id: string, patch: Partial<ScenePart>) => {
+    setParts((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  }, []);
+
+  const addPart = useCallback((kind: PartKind) => {
+    setParts((prev) => {
+      const created = createAddedPart(kind, prev.length);
+      setSelectedPartId(created.id);
+      return [...prev, created];
+    });
+  }, []);
+
+  const duplicatePart = useCallback((id: string) => {
+    setParts((prev) => {
+      const src = prev.find((p) => p.id === id);
+      if (!src) return prev;
+      const copy: ScenePart = {
+        ...src,
+        id: nextPartId(src.kind),
+        name: `${src.name.replace(/\s+\d+$/, '')} ${prev.length + 1}`,
+        radius: Math.min(1.58, Number((src.radius + 0.14).toFixed(2))),
+        tiltX: ((src.tiltX + 36 + 90) % 180) - 90,
+        spinSpeed: -src.spinSpeed || 0.55
+      };
+      setSelectedPartId(copy.id);
+      return [...prev, copy];
+    });
+  }, []);
+
+  const deletePart = useCallback((id: string) => {
+    setParts((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.filter((p) => p.id !== id);
+      setSelectedPartId((cur) => (cur === id ? next[0]?.id || null : cur));
+      return next;
+    });
   }, []);
 
   const commitSignalToKit = useCallback(
@@ -328,6 +398,16 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setMotion,
         paused,
         setPaused,
+        parts,
+        selectedPartId,
+        setSelectedPartId,
+        hoveredPartId,
+        setHoveredPartId,
+        loadPartsPreset,
+        updatePart,
+        addPart,
+        duplicatePart,
+        deletePart,
         savedSignals,
         activeSignal,
         setActiveSignalId,
