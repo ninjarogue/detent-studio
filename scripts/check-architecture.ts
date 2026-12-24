@@ -271,6 +271,14 @@ if (fs.existsSync(path.join(ROOT, indexCssPath))) {
       });
     }
   }
+  if (!/\.hud-scroll\s*\{[^}]*scrollbar-width\s*:\s*none/.test(css)) {
+    violations.push({
+      rule: 'hud-scroll-cross-browser',
+      file: indexCssPath,
+      message: '.hud-scroll must declare `scrollbar-width: none` so Firefox/Gecko/Edge never render default OS scrollbars.',
+      fix: 'Add `scrollbar-width: none;` inside `.hud-scroll` in src/index.css.'
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -307,5 +315,5 @@ if (violations.length > 0) {
 }
 
 console.log(
-  `[check-architecture] OK — 9 invariants verified across ${srcFiles.length} UI files, ${workerFiles.length} Worker files, CSS & Cloudflare config.`
+  `[check-architecture] OK — 10 invariants verified across ${srcFiles.length} UI files, ${workerFiles.length} Worker files, CSS & Cloudflare config.`
 );

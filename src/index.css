@@ -2,6 +2,7 @@
 @import "./kit/kitStyles.css";
 
 :root {
+  color-scheme: dark;
   --st-bg: #090a0d;
   --st-bg-grad: radial-gradient(circle at 56% 46%, #141722 0%, #0a0c10 60%, #06070a 100%);
   --st-dot: rgba(255, 255, 255, 0.048);
@@ -21,6 +22,7 @@
 }
 
 body.studio-light {
+  color-scheme: light;
   --st-bg: #f2f1ec;
   --st-bg-grad: radial-gradient(circle at 56% 46%, #ffffff 0%, #f2f1ec 62%, #e6e4dc 100%);
   --st-dot: rgba(15, 23, 42, 0.072);
@@ -127,9 +129,16 @@ html, body, #root {
   pointer-events: none;
 }
 
-.hud-scroll::-webkit-scrollbar { width: 4px; height: 4px; }
-.hud-scroll::-webkit-scrollbar-track { background: transparent; }
-.hud-scroll::-webkit-scrollbar-thumb { background: var(--st-rim); border-radius: 999px; }
+.hud-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overscroll-behavior: contain;
+}
+.hud-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
 
 .color-chip { position: relative; overflow: hidden; }
 .color-chip input[type="color"] {
