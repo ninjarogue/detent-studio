@@ -1,0 +1,149 @@
+// ============================================================================
+// DETENT CORE TYPES — Dual-Target .finish.json + 6-State Agent Signal Contract
+// ============================================================================
+
+export type StudioId = 'signals' | 'kit';
+
+export type SignalsStep = 'shape' | 'finish' | 'motion' | 'export';
+export type KitStep = 'element' | 'finish' | 'feel' | 'export';
+
+// Tier 1 Composable 3-Slot Finish Stack: 6 Base x 8 Screen x 6 Post = 288 looks!
+export type BaseOperator = 'editorial' | 'toon' | 'wire' | 'aura' | 'grain' | 'mist';
+export type ScreenOperator =
+  | 'none'
+  | 'halftone'
+  | 'bayer'
+  | 'bluenoise'
+  | 'led'
+  | 'engrave'
+  | 'hatch'
+  | 'riso';
+export type PostOperator = 'crisp' | 'paper' | 'bleed' | 'scanline' | 'phosphor' | 'register';
+
+export interface FinishParams {
+  density: number;      // 20..92 (dot/pixel/line pitch)
+  edgeStrength: number; // 0.1..1.0 (ink weight / wire glow / aura feather)
+  contrast: number;     // 0.55..1.70
+  lightAngle: number;   // 0..360 deg
+  grainAmount: number;  // 0..1.0
+}
+
+export interface FinishSpec {
+  id: string;
+  name: string;
+  desc: string;
+  source: 'curated' | 'custom' | 'ai' | 'imported';
+  base: BaseOperator;
+  screen: ScreenOperator;
+  post: PostOperator;
+  params: FinishParams;
+}
+
+export interface PaletteSpec {
+  id: string;
+  name: string;
+  c1: string; // Primary / highlight ink
+  c2: string; // Bold accent ink
+  c3: string; // Deep shadow / dark surface
+}
+
+// Semantic 6-State Agent Signal Contract (beyond dumb spinners!)
+export type AgentState =
+  | 'idle'
+  | 'listening'
+  | 'thinking'
+  | 'searching'
+  | 'streaming'
+  | 'success';
+
+export type MotionBehavior = 'spin' | 'breathe' | 'cascade' | 'stepped' | 'twist';
+
+export type SculptFormId =
+  | 'venn'
+  | 'iris'
+  | 'prism'
+  | 'torusknot'
+  | 'gyro'
+  | 'orb'
+  | 'custom-grid'
+  | 'custom-svg';
+
+export type GridMode = 'dual' | 'polar' | 'iso' | 'hex' | 'swiss';
+export type GridTool = 'cells' | 'arc';
+export type GridSymmetry = 'off' | 'mirror' | 'radial';
+
+export interface ArcStroke {
+  group: 'A' | 'B';
+  knots: [number, number][];
+  width: number;
+  fillMode: 'stroke' | 'fill';
+}
+
+export interface GridState {
+  mode: GridMode;
+  tool: GridTool;
+  symmetry: GridSymmetry;
+  activeGroup: 'A' | 'B';
+  dualOffset: number;
+  dualRings: number;
+  polarRings: number;
+  polarSpokes: number;
+  isoSize: number;
+  hexRings: number;
+  swissSize: number;
+  swissDiag: boolean;
+  depth: number;
+  bevel: number;
+  gap: number;
+  arcWidth: number;
+  arcFillMode: 'stroke' | 'fill';
+  filled: Record<string, 'A' | 'B'>;
+  arcStrokes: ArcStroke[];
+}
+
+export interface MotionState {
+  behavior: MotionBehavior;
+  speed: number;    // 0.05..1.0
+  tilt: number;     // -75..75 deg
+  agentState: AgentState;
+}
+
+export type KitElementId = 'kit' | 'button' | 'toggle' | 'card' | 'prompt';
+
+export interface FeelTokens {
+  radius: number;   // 0..28 px
+  depth: number;    // 0..10 px
+  border: number;   // 1..4 px
+  ledPitch: number; // 4..10 px
+  springMs: number; // 100..420 ms
+}
+
+export interface SavedSignal {
+  id: string;
+  name: string;
+  formId: SculptFormId;
+  /** Compact 2D SVG path strings (normalized 0..24 viewBox) for crisp DOM embedding in Studio 2! */
+  glyphPathsA: string[];
+  glyphPathsB: string[];
+  /** Optional raw snapshot dataUrl from Studio 1 for Specimen Card */
+  previewDataUrl?: string;
+  behavior: MotionBehavior;
+  createdAt: number;
+}
+
+export interface RuntimeBudget {
+  kbGz: number;
+  webglContextsDom: number;
+  contrastRatio: number;
+  contrastGrade: 'AAA' | 'AA' | 'LOW';
+  rendererTag: string;
+}
+
+export interface PortableKitManifest {
+  version: '1.0';
+  brand: 'detent';
+  finish: FinishSpec;
+  palette: PaletteSpec;
+  feel: FeelTokens;
+  motion: MotionState;
+}
