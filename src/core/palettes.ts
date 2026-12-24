@@ -1,15 +1,14 @@
 import type { PaletteSpec } from './types';
 
 export const CURATED_PALETTES: PaletteSpec[] = [
-  // Collectible Pastel Cel Palettes (hue-matched deep ink outlines + harmonious backdrops)
-  { id: 'lavender',   name: 'Lavender',   c1: '#d8d5ff', c2: '#df85c4', c3: '#342254', bg: '#e8e4f8' },
-  { id: 'ice-glass',  name: 'Ice Glass',  c1: '#eef8ff', c2: '#89c9e8', c3: '#164252', bg: '#e1f2fb' },
+  // Signature DETENT Palettes (Ice Glass B + Swiss Mono LED D + Hardware & Tactile Looks)
+  { id: 'ice-glass',  name: 'Ice Glass',  c1: '#eef8ff', c2: '#7dc5e6', c3: '#164252', bg: '#e3f2fa' },
+  { id: 'mono',       name: 'Swiss Mono', c1: '#f4f7fb', c2: '#a8d5e5', c3: '#10151d', bg: '#eceef2' },
   { id: 'sage-clay',  name: 'Sage Clay',  c1: '#d3e5d0', c2: '#6b9470', c3: '#1e3925', bg: '#e2efe1' },
+  { id: 'te-orange',  name: 'Teenage',    c1: '#f5f4ef', c2: '#ff5500', c3: '#16181f', bg: '#f5ece6' },
   { id: 'terracotta', name: 'Terracotta', c1: '#f6d8c8', c2: '#de8363', c3: '#4a2318', bg: '#f8ebe2' },
   { id: 'cream-ink',  name: 'Warm Cream', c1: '#e6e1d6', c2: '#9a9183', c3: '#2e271f', bg: '#f5f0e4' },
-  // Bold Editorial & Hardware Palettes
-  { id: 'te-orange',  name: 'Teenage',    c1: '#f5f4ef', c2: '#ff5500', c3: '#16181f', bg: '#f5ece6' },
-  { id: 'mono',       name: 'Swiss Mono', c1: '#f4f5f8', c2: '#8a94a6', c3: '#14171f', bg: '#eceef2' },
+  { id: 'lavender',   name: 'Lavender',   c1: '#d8d5ff', c2: '#df85c4', c3: '#342254', bg: '#e8e4f8' },
   { id: 'indigo',     name: 'Indigo',     c1: '#e0e7ff', c2: '#6366f1', c3: '#181636', bg: '#e6e9fa' },
   { id: 'emerald',    name: 'Signal',     c1: '#d1fae5', c2: '#10b981', c3: '#07241c', bg: '#e2f5ec' },
   { id: 'cyan',       name: 'Blueprint',  c1: '#cffafe', c2: '#06b6d4', c3: '#0b222e', bg: '#e2f6f9' },

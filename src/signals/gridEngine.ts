@@ -1788,6 +1788,12 @@ export function parseSvgToPolygons(svgText: string): Pt[][] {
     const doc = parser.parseFromString(svgText, 'image/svg+xml');
     const skipTags = new Set(['defs', 'clipPath', 'mask', 'linearGradient', 'radialGradient', 'style', 'title', 'desc']);
 
+    const root = doc.documentElement;
+    const vbAttr = root?.getAttribute('viewBox') || '';
+    const vbNums = vbAttr.match(/[-+]?(?:\d+\.?\d*|\.\d+)/g)?.map(parseFloat) || [];
+    const vbW = vbNums.length >= 4 ? vbNums[2] : parseFloat(root?.getAttribute('width') || '0') || 0;
+    const vbH = vbNums.length >= 4 ? vbNums[3] : parseFloat(root?.getAttribute('height') || '0') || 0;
+
     const walk = (el: Element, xf: Affine) => {
       const tag = el.localName || el.tagName.toLowerCase();
       if (skipTags.has(tag)) return;
@@ -1801,7 +1807,14 @@ export function parseSvgToPolygons(svgText: string): Pt[][] {
         const y = parseFloat(el.getAttribute('y') || '0');
         const w = parseFloat(el.getAttribute('width') || '0');
         const h = parseFloat(el.getAttribute('height') || '0');
-        if (w > 0 && h > 0) {
+        const fillAttr = (el.getAttribute('fill') || '').trim().toLowerCase();
+        const isFullCanvasBg =
+          vbW > 0 &&
+          vbH > 0 &&
+          w >= vbW * 0.92 &&
+          h >= vbH * 0.92 &&
+          (fillAttr === 'none' || fillAttr === 'transparent' || fillAttr === '#fff' || fillAttr === '#ffffff' || fillAttr === 'white' || root.querySelectorAll('path,polygon,circle,ellipse').length > 0);
+        if (w > 0 && h > 0 && !isFullCanvasBg) {
           const rx = Math.min(w * 0.5, parseFloat(el.getAttribute('rx') || el.getAttribute('ry') || '0') || 0);
           const ry = Math.min(h * 0.5, parseFloat(el.getAttribute('ry') || el.getAttribute('rx') || '0') || 0);
           if (rx > 0 && ry > 0) {
@@ -1868,7 +1881,6 @@ export function parseSvgToPolygons(svgText: string): Pt[][] {
       }
     };
 
-    const root = doc.documentElement;
     if (root && root.tagName.toLowerCase() !== 'parsererror') {
       walk(root, [1, 0, 0, 1, 0, 0]);
     }

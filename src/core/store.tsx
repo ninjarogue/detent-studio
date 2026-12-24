@@ -22,12 +22,12 @@ import {
   createAddedPart,
   createFormParts,
   nextPartId,
+  partsToGlyphPaths,
   type PartKind,
   type ScenePart
 } from '../signals/partsModel';
-import { charmToGlyphPaths } from '../signals/charmMeshes';
 
-const STORAGE_KEY = 'detent_studio_v2';
+const STORAGE_KEY = 'detent_studio_v3';
 
 const DEFAULT_GRID: GridState = {
   mode: 'polar',
@@ -60,21 +60,22 @@ const DEFAULT_FEEL: FeelTokens = {
 };
 
 const DEFAULT_MOTION: MotionState = {
-  behavior: 'cycle',
-  speed: 0.46,
+  behavior: 'spin',
+  speed: 0.44,
   tilt: 12,
   agentState: 'idle'
 };
 
-const HEX_GLYPH = charmToGlyphPaths('hex');
+const DEFAULT_CHRONO_PARTS = createFormParts('chrono-dial');
+const CHRONO_GLYPH = partsToGlyphPaths(DEFAULT_CHRONO_PARTS);
 
 const DEFAULT_SAVED_SIGNAL: SavedSignal = {
-  id: 'sig-charm-hex-default',
-  name: 'Beveled Hex',
-  formId: 'charms',
-  glyphPathsA: HEX_GLYPH.a,
-  glyphPathsB: HEX_GLYPH.b,
-  behavior: 'cycle',
+  id: 'sig-chrono-dial-default',
+  name: 'Chrono Dial',
+  formId: 'chrono-dial',
+  glyphPathsA: CHRONO_GLYPH.a,
+  glyphPathsB: CHRONO_GLYPH.b,
+  behavior: 'spin',
   createdAt: Date.now()
 };
 
@@ -204,16 +205,16 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [customFinishes, setCustomFinishes] = useState<FinishSpec[]>(persisted.customFinishes || []);
   const [palette, setPalette] = useState<PaletteSpec>(hashManifest?.palette || CURATED_PALETTES[0]);
 
-  const [formId, setFormId] = useState<SculptFormId>('charms');
+  const [formId, setFormId] = useState<SculptFormId>('chrono-dial');
   const [charmMode, setCharmMode] = useState<CharmSelection>('cycle');
   const [grid, setGrid] = useState<GridState>(DEFAULT_GRID);
   const [customSvgPolygons, setCustomSvgPolygons] = useState<[number, number][][]>([]);
   const [motion, setMotion] = useState<MotionState>(hashManifest?.motion || DEFAULT_MOTION);
   const [paused, setPaused] = useState(false);
 
-  // Composable 3D parts for procedural forms (torusknot | gyro | orb)
-  const [parts, setParts] = useState<ScenePart[]>(() => createFormParts('torusknot'));
-  const [selectedPartId, setSelectedPartId] = useState<string | null>('part-knot-ring');
+  // Composable 3D parts for procedural forms (chrono-dial | torusknot | gyro | orb)
+  const [parts, setParts] = useState<ScenePart[]>(() => createFormParts('chrono-dial'));
+  const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
   const [hoveredPartId, setHoveredPartId] = useState<string | null>(null);
 
   const [savedSignals, setSavedSignals] = useState<SavedSignal[]>(

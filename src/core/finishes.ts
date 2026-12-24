@@ -44,16 +44,6 @@ export const POST_OPERATORS: Array<{ id: PostOperator; name: string }> = [
 // 10 Curated Anti-Slop Finishes built on the 9 x 8 x 6 = 432 Composable Stack!
 export const CURATED_FINISHES: FinishSpec[] = [
   {
-    id: 'iridescent-cel',
-    name: 'Iridescent Cel',
-    desc: 'Pearlescent two-tone bevel + hue-matched ink outline',
-    source: 'curated',
-    base: 'iridescent',
-    screen: 'none',
-    post: 'crisp',
-    params: { density: 54, edgeStrength: 0.82, contrast: 1.06, lightAngle: 38, grainAmount: 0.08 }
-  },
-  {
     id: 'glossy-glass',
     name: 'Glossy Glass',
     desc: 'Translucent cel glass + diagonal reflection streaks',
@@ -64,14 +54,14 @@ export const CURATED_FINISHES: FinishSpec[] = [
     params: { density: 54, edgeStrength: 0.78, contrast: 1.08, lightAngle: 42, grainAmount: 0.05 }
   },
   {
-    id: 'mottled-clay',
-    name: 'Mottled Clay',
-    desc: 'Organic cratered cel surface + rim glint + paper tooth',
+    id: 'led-matrix',
+    name: 'LED Matrix',
+    desc: 'Hardware dot-matrix OLED display',
     source: 'curated',
-    base: 'clay',
-    screen: 'none',
-    post: 'paper',
-    params: { density: 52, edgeStrength: 0.80, contrast: 1.10, lightAngle: 34, grainAmount: 0.42 }
+    base: 'grain',
+    screen: 'led',
+    post: 'phosphor',
+    params: { density: 56, edgeStrength: 0.68, contrast: 1.18, lightAngle: 35, grainAmount: 0.12 }
   },
   {
     id: 'editorial-vector',
@@ -84,14 +74,24 @@ export const CURATED_FINISHES: FinishSpec[] = [
     params: { density: 54, edgeStrength: 0.74, contrast: 1.08, lightAngle: 35, grainAmount: 0.0 }
   },
   {
-    id: 'led-matrix',
-    name: 'LED Matrix',
-    desc: 'Nothing OS hardware dot-matrix display',
+    id: 'mottled-clay',
+    name: 'Mottled Clay',
+    desc: 'Organic cratered cel surface + rim glint + paper tooth',
     source: 'curated',
-    base: 'grain',
-    screen: 'led',
-    post: 'phosphor',
-    params: { density: 54, edgeStrength: 0.72, contrast: 1.12, lightAngle: 35, grainAmount: 0.15 }
+    base: 'clay',
+    screen: 'none',
+    post: 'paper',
+    params: { density: 52, edgeStrength: 0.80, contrast: 1.10, lightAngle: 34, grainAmount: 0.42 }
+  },
+  {
+    id: 'iridescent-cel',
+    name: 'Iridescent Cel',
+    desc: 'Pearlescent two-tone bevel + hue-matched ink outline',
+    source: 'curated',
+    base: 'iridescent',
+    screen: 'none',
+    post: 'crisp',
+    params: { density: 54, edgeStrength: 0.82, contrast: 1.06, lightAngle: 38, grainAmount: 0.08 }
   },
   {
     id: 'cad-wire',

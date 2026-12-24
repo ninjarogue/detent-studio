@@ -7,9 +7,31 @@ interface DetentWorkerEnv extends Env {
 interface GeminiResponse {
   candidates?: Array<{
     content?: {
-      parts?: Array<{ text?: string }>;
+      parts?: Array<{
+        text?: string;
+        inlineData?: { mimeType?: string; data?: string };
+      }>;
     };
   }>;
+}
+
+function extractSvgMarkup(text: string): string {
+  const match = text.match(/<svg[\s\S]*?<\/svg>/i);
+  return match ? match[0] : '';
+}
+
+function decodeBase64Utf8(b64: string): string {
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  } catch (err) {
+    logWorkerEvent('warn', 'svg_base64_decode_failed', {
+      error: err instanceof Error ? err.message : String(err)
+    });
+    return '';
+  }
 }
 
 /**
@@ -92,7 +114,8 @@ User request: "${prompt}"`;
     body: {
       contents: [{ parts: [{ text: sysPrompt }] }],
       generationConfig: { responseMimeType: 'application/json', temperature: 0.7 }
-    }
+    },
+    timeoutMs: 14_000
   });
 
   if (!result.ok) {
@@ -102,7 +125,7 @@ User request: "${prompt}"`;
   const text = result.data.candidates?.[0]?.content?.parts?.[0]?.text || '';
   try {
     const parsed: unknown = JSON.parse(text);
-    return jsonResponse({ finish: parsed });
+    return jsonResponse({ finish: parsed, mode: 'gemini' });
   } catch (err) {
     logWorkerEvent('warn', 'gemini_finish_invalid_json', {
       error: err instanceof Error ? err.message : String(err),
@@ -117,9 +140,10 @@ async function handleAiShape(prompt: string, apiKey?: string): Promise<Response>
     return jsonResponse({ svg: synthesizeGeometricSvg(prompt), mode: 'procedural' });
   }
 
-  const svgPrompt = `Create a minimal, bold, centered geometric emblem SVG on a 200x200 viewBox for: "${prompt}". Use 1 to 3 clean closed <path> or <polygon> shapes, crisp architectural silhouette, no text, centered around (100,100) within radius 78. Output ONLY raw <svg ...>...</svg> markup.`;
+  const svgPrompt = `Create a clean, bold, instantly recognizable iconic silhouette SVG on a 200x200 viewBox for: "${prompt}". Use 1 to 4 clean CLOSED filled <path> or <polygon> shapes (NO strokes, no text, every shape must have real enclosed area so it extrudes cleanly into 3D). Center around (100,100) within x/y 22..178. Output ONLY raw <svg ...>...</svg> markup.`;
 
   let svgText = '';
+  let mode: 'nb3' | 'gemini' | 'procedural' = 'procedural';
 
   const nbResult = await safeExternalJson<GeminiResponse>({
     url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent',
@@ -132,12 +156,29 @@ async function handleAiShape(prompt: string, apiKey?: string): Promise<Response>
         imageConfig: { task: 'SVG_LAYERING', aspectRatio: '1:1' }
       }
     },
-    timeoutMs: 18_000
+    timeoutMs: 36_000
   });
 
   if (nbResult.ok) {
-    const part = nbResult.data.candidates?.[0]?.content?.parts?.find((p) => p.text?.includes('<svg'));
-    if (part?.text) svgText = part.text;
+    const parts = nbResult.data.candidates?.[0]?.content?.parts || [];
+    for (const part of parts) {
+      if (part.text) {
+        const found = extractSvgMarkup(part.text);
+        if (found) {
+          svgText = found;
+          mode = 'nb3';
+          break;
+        }
+      }
+      if (part.inlineData?.mimeType === 'image/svg+xml' && part.inlineData.data) {
+        const decoded = extractSvgMarkup(decodeBase64Utf8(part.inlineData.data));
+        if (decoded) {
+          svgText = decoded;
+          mode = 'nb3';
+          break;
+        }
+      }
+    }
   }
 
   if (!svgText) {
@@ -147,19 +188,23 @@ async function handleAiShape(prompt: string, apiKey?: string): Promise<Response>
       headers: { 'x-goog-api-key': apiKey },
       body: {
         contents: [{ parts: [{ text: svgPrompt }] }],
-        generationConfig: { temperature: 0.5 }
-      }
+        generationConfig: { temperature: 0.4 }
+      },
+      timeoutMs: 14_000
     });
 
     if (flashResult.ok) {
       const raw =
         flashResult.data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n') || '';
-      const match = raw.match(/<svg[\s\S]*?<\/svg>/i);
-      if (match) svgText = match[0];
+      const found = extractSvgMarkup(raw);
+      if (found) {
+        svgText = found;
+        mode = 'gemini';
+      }
     }
   }
 
-  return jsonResponse({ svg: svgText || synthesizeGeometricSvg(prompt) });
+  return jsonResponse({ svg: svgText || synthesizeGeometricSvg(prompt), mode });
 }
 
 export default {

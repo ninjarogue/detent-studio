@@ -1,16 +1,16 @@
 import { ensureCCW, safeInset, signedArea, type Pt } from './gridEngine';
 import type { MeshData } from './meshExtruder';
 
-export type CharmShapeId = 'hex' | 'clover' | 'pentagon' | 'pick' | 'coin';
+export type CharmShapeId = 'keycap' | 'knob' | 'capsule' | 'starburst' | 'shield';
 
-export const CHARM_ORDER: CharmShapeId[] = ['hex', 'clover', 'pentagon', 'pick', 'coin'];
+export const CHARM_ORDER: CharmShapeId[] = ['keycap', 'knob', 'capsule', 'starburst', 'shield'];
 
 export const CHARM_META: Record<CharmShapeId, { name: string; short: string }> = {
-  hex:      { name: 'Beveled Hex',      short: 'Hex' },
-  clover:   { name: 'Four-Leaf Clover', short: 'Clover' },
-  pentagon: { name: 'Rounded Pentagon', short: 'Penta' },
-  pick:     { name: 'Soft Triangle',    short: 'Pick' },
-  coin:     { name: 'Medallion Coin',   short: 'Coin' }
+  keycap:    { name: 'Squircle Keycap',  short: 'Keycap' },
+  knob:      { name: 'Rotary Knob',      short: 'Knob' },
+  capsule:   { name: 'Pill Capsule',     short: 'Capsule' },
+  starburst: { name: 'Starburst Detent', short: 'Detent' },
+  shield:    { name: 'Aperture Shield',  short: 'Shield' }
 };
 
 interface Builder {
@@ -52,20 +52,15 @@ function finalize(b: Builder): MeshData {
 }
 
 /**
- * Generates a rounded regular N-gon contour (CCW, centered at origin) with silky corner arcs.
+ * Rounds an arbitrary CCW polygon's corners with smooth circular fillets.
  */
-function buildRoundedPolygon(sides: number, radius: number, cornerRadius: number, rotOffsetRad: number, arcSegs = 9): Pt[] {
-  const corners: Pt[] = [];
-  for (let i = 0; i < sides; i++) {
-    const a = rotOffsetRad + (Math.PI * 2 * i) / sides;
-    corners.push([Math.cos(a) * radius, Math.sin(a) * radius]);
-  }
-
+function roundPolygonCorners(corners: Pt[], cornerRadius: number, arcSegs = 9): Pt[] {
+  const n = corners.length;
   const pts: Pt[] = [];
-  for (let i = 0; i < sides; i++) {
-    const prev = corners[(i - 1 + sides) % sides];
+  for (let i = 0; i < n; i++) {
+    const prev = corners[(i - 1 + n) % n];
     const curr = corners[i];
-    const next = corners[(i + 1) % sides];
+    const next = corners[(i + 1) % n];
 
     const v1x = prev[0] - curr[0];
     const v1y = prev[1] - curr[1];
@@ -84,7 +79,6 @@ function buildRoundedPolygon(sides: number, radius: number, cornerRadius: number
     const offset = Math.min(maxOffset, cornerRadius / Math.max(0.15, Math.tan(halfAng)));
     const actualR = offset * Math.tan(halfAng);
 
-    // Bisector points inward toward polygon center
     let bx = u1x + u2x;
     let by = u1y + u2y;
     const bl = Math.hypot(bx, by) || 1;
@@ -98,7 +92,7 @@ function buildRoundedPolygon(sides: number, radius: number, cornerRadius: number
     const pStart: Pt = [curr[0] + u1x * offset, curr[1] + u1y * offset];
     const pEnd: Pt = [curr[0] + u2x * offset, curr[1] + u2y * offset];
     const aStart = Math.atan2(pStart[1] - cy, pStart[0] - cx);
-    let aEnd = Math.atan2(pEnd[1] - cy, pEnd[0] - cx);
+    const aEnd = Math.atan2(pEnd[1] - cy, pEnd[0] - cx);
     let delta = aEnd - aStart;
     while (delta <= -Math.PI) delta += Math.PI * 2;
     while (delta > Math.PI) delta -= Math.PI * 2;
@@ -112,43 +106,83 @@ function buildRoundedPolygon(sides: number, radius: number, cornerRadius: number
 }
 
 /**
- * Generates a plush 4-leaf clover (quatrefoil) silhouette with 4 distinct plump rounded petals.
+ * 1. Squircle Keycap — architectural superellipse (n=3.8) tactile mechanical keycap.
  */
-function buildCloverContour(segs = 96): Pt[] {
+function buildKeycapContour(segs = 80): Pt[] {
   const pts: Pt[] = [];
+  const exp = 2 / 3.8;
+  const r = 0.87;
   for (let i = 0; i < segs; i++) {
-    const t = (Math.PI * 2 * i) / segs;
-    // 4 distinct rounded clover petals oriented diagonally (45, 135, 225, 315 deg)
-    const a = t - Math.PI * 0.25;
-    const c4 = Math.cos(4 * a);
-    const petal = Math.pow(0.5 + 0.5 * c4, 0.72);
-    const r = 0.50 + 0.44 * petal;
-    pts.push([Math.cos(t) * r, Math.sin(t) * r]);
+    const a = (Math.PI * 2 * i) / segs;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const x = Math.sign(ca) * Math.pow(Math.abs(ca), exp) * r;
+    const y = Math.sign(sa) * Math.pow(Math.abs(sa), exp) * r;
+    pts.push([x, y]);
   }
   return ensureCCW(pts);
 }
 
 /**
- * Generates a chunky rounded guitar-pick / soft Reuleaux triangle silhouette.
+ * 2. Rotary Knob — 12-flute precision scalloped encoder dial.
  */
-function buildPickContour(): Pt[] {
-  // Slightly wider organic pick sitting balanced around Y=0
-  const raw = buildRoundedPolygon(3, 1.06, 0.34, Math.PI * 0.5, 14);
-  // Subtle centering adjustment for visual centroid balance
-  return raw.map(([x, y]) => [x * 0.96, (y - 0.10) * 0.96] as Pt);
-}
-
-/**
- * Generates a crisp circular medallion coin contour.
- */
-function buildCoinContour(segs = 72): Pt[] {
+function buildKnobContour(segs = 96): Pt[] {
   const pts: Pt[] = [];
-  const r = 0.88;
   for (let i = 0; i < segs; i++) {
     const a = (Math.PI * 2 * i) / segs;
+    const r = 0.84 + 0.052 * Math.cos(12 * a);
     pts.push([Math.cos(a) * r, Math.sin(a) * r]);
   }
   return ensureCCW(pts);
+}
+
+/**
+ * 3. Pill Capsule — sleek horizontal hardware stadium capsule.
+ */
+function buildCapsuleContour(arcSegs = 28): Pt[] {
+  const pts: Pt[] = [];
+  const halfSpan = 0.38;
+  const capR = 0.56;
+  // Right semicircle (-PI/2 -> +PI/2)
+  for (let i = 0; i <= arcSegs; i++) {
+    const a = -Math.PI * 0.5 + (Math.PI * i) / arcSegs;
+    pts.push([halfSpan + Math.cos(a) * capR, Math.sin(a) * capR]);
+  }
+  // Left semicircle (+PI/2 -> +3PI/2)
+  for (let i = 0; i <= arcSegs; i++) {
+    const a = Math.PI * 0.5 + (Math.PI * i) / arcSegs;
+    pts.push([-halfSpan + Math.cos(a) * capR, Math.sin(a) * capR]);
+  }
+  return ensureCCW(pts);
+}
+
+/**
+ * 4. Starburst Detent — 8-lobe tactile ratchet starburst.
+ */
+function buildStarburstContour(segs = 96): Pt[] {
+  const pts: Pt[] = [];
+  for (let i = 0; i < segs; i++) {
+    const a = (Math.PI * 2 * i) / segs;
+    const lobe = Math.pow(0.5 + 0.5 * Math.cos(8 * a), 0.78);
+    const r = 0.67 + 0.24 * lobe;
+    pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+  }
+  return ensureCCW(pts);
+}
+
+/**
+ * 5. Aperture Shield — chamfered hardware badge crest.
+ */
+function buildShieldContour(): Pt[] {
+  const corners: Pt[] = [
+    [0.0, 0.90],
+    [-0.78, 0.62],
+    [-0.72, -0.22],
+    [0.0, -0.92],
+    [0.72, -0.22],
+    [0.78, 0.62]
+  ];
+  return roundPolygonCorners(corners, 0.22, 9);
 }
 
 function centerContour(pts: Pt[]): Pt[] {
@@ -169,16 +203,16 @@ function centerContour(pts: Pt[]): Pt[] {
 
 export function getCharmContour(kind: CharmShapeId): Pt[] {
   switch (kind) {
-    case 'hex':
-      return centerContour(buildRoundedPolygon(6, 0.96, 0.20, 0, 9));
-    case 'clover':
-      return centerContour(buildCloverContour(96));
-    case 'pentagon':
-      return centerContour(buildRoundedPolygon(5, 0.96, 0.25, Math.PI * 0.5, 10));
-    case 'pick':
-      return centerContour(buildPickContour());
-    case 'coin':
-      return centerContour(buildCoinContour(72));
+    case 'keycap':
+      return centerContour(buildKeycapContour(80));
+    case 'knob':
+      return centerContour(buildKnobContour(96));
+    case 'capsule':
+      return centerContour(buildCapsuleContour(28));
+    case 'starburst':
+      return centerContour(buildStarburstContour(96));
+    case 'shield':
+      return centerContour(buildShieldContour());
   }
 }
 
@@ -193,32 +227,61 @@ function computeLoopNormals(pts: Pt[]): Pt[] {
     const next = pts[(i + 1) % n];
     const tx = next[0] - prev[0];
     const ty = next[1] - prev[1];
-    // Right-hand perpendicular of CCW tangent points outward
     const len = Math.hypot(tx, ty) || 1;
     out.push([ty / len, -tx / len]);
   }
   return out;
 }
 
+function addDetentPip(
+  b: Builder,
+  cx: number,
+  cy: number,
+  radius: number,
+  zBaseAbs: number,
+  zTipAbs: number,
+  zSign: 1 | -1
+): void {
+  const segs = 16;
+  const zBase = zSign * zBaseAbs;
+  const zTip = zSign * zTipAbs;
+  const cIdx = pushV(b, cx, cy, zTip, 0, 0, zSign, 0.5);
+  const baseRing = b.pos.length / 3;
+  for (let s = 0; s < segs; s++) {
+    const a = (Math.PI * 2 * s) / segs;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    pushV(b, cx + ca * radius, cy + sa * radius, zBase, ca * 0.9, sa * 0.9, zSign * 0.42, s / segs);
+  }
+  for (let s = 0; s < segs; s++) {
+    const next = (s + 1) % segs;
+    if (zSign === 1) {
+      b.idx.push(cIdx, baseRing + s, baseRing + next);
+    } else {
+      b.idx.push(cIdx, baseRing + next, baseRing + s);
+    }
+  }
+}
+
 /**
- * Builds a dual-mesh collectible beveled charm:
- * - `rim` (Group A): wide sculpted chamfered outer bezel + rounded side walls + subtle center detent pip
- * - `face` (Group B): front & back slightly inset graphic face plates that catch iridescent gradients,
- *   diagonal glass reflections, or mottled clay cel bands while Sobel edges draw a single crisp inner bevel line!
+ * Builds a dual-mesh DETENT Hardware Token:
+ * - `rim` (Group A): wide sculpted chamfered outer bezel + rounded side walls + tactile hardware detent pips
+ * - `face` (Group B): front & back slightly domed graphic face plates meeting the bevel crest cleanly
+ *   with a single razor-sharp Sobel ink crease!
  */
 export function buildCharmMeshes(kind: CharmShapeId): { rim: MeshData; face: MeshData } {
   const outer = getCharmContour(kind);
   const n = outer.length;
   const halfD = 0.22;
-  const bevelW = kind === 'clover' ? 0.095 : 0.142;
+  const bevelW =
+    kind === 'starburst' ? 0.095 : kind === 'knob' ? 0.112 : kind === 'capsule' ? 0.132 : 0.142;
   const bevelZ = 0.088;
 
-  // Build 4 concentric inset rings from outer silhouette -> inner face seam (1:1 matched vertex count!)
   const ringProfile: Array<{ fracIn: number; z: number; nz: number; nr: number }> = [
-    { fracIn: 0.00, z: halfD - bevelZ,        nz: 0.15, nr: 0.988 },
-    { fracIn: 0.30, z: halfD - bevelZ * 0.42, nz: 0.62, nr: 0.785 },
+    { fracIn: 0.0, z: halfD - bevelZ, nz: 0.15, nr: 0.988 },
+    { fracIn: 0.3, z: halfD - bevelZ * 0.42, nz: 0.62, nr: 0.785 },
     { fracIn: 0.72, z: halfD - bevelZ * 0.08, nz: 0.88, nr: 0.475 },
-    { fracIn: 1.00, z: halfD,                 nz: 0.66, nr: 0.750 }
+    { fracIn: 1.0, z: halfD, nz: 0.66, nr: 0.75 }
   ];
 
   const rings: Pt[][] = ringProfile.map((rp) => {
@@ -226,10 +289,8 @@ export function buildCharmMeshes(kind: CharmShapeId): { rim: MeshData; face: Mes
     return safeInset(outer, bevelW * rp.fracIn).pts;
   });
 
-  // Inner plate meets the bevel crest directly (single razor-crisp Sobel normal crease — zero double-line!)
   const innerPlatePts = rings[rings.length - 1];
   const outerNorms = computeLoopNormals(outer);
-
   const rimB = createBuilder();
 
   const stitchRingStrip = (
@@ -270,18 +331,15 @@ export function buildCharmMeshes(kind: CharmShapeId): { rim: MeshData; face: Mes
     }
   };
 
-  // Side wall (outer extruded band between back and front bevel shoulders)
   const zShoulder = halfD - bevelZ;
   stitchRingStrip(rimB, rings[0], -zShoulder, 1.0, 0.0, rings[0], zShoulder, 1.0, 0.0, false);
 
-  // Front chamfered bevel rings (3 smooth bands from outer edge -> bezel crest)
   for (let k = 0; k < ringProfile.length - 1; k++) {
     const p0 = ringProfile[k];
     const p1 = ringProfile[k + 1];
     stitchRingStrip(rimB, rings[k], p0.z, p0.nr, p0.nz, rings[k + 1], p1.z, p1.nr, p1.nz, false);
   }
 
-  // Back chamfered bevel rings (mirrored Z, flipped winding)
   for (let k = 0; k < ringProfile.length - 1; k++) {
     const p0 = ringProfile[k];
     const p1 = ringProfile[k + 1];
@@ -290,36 +348,31 @@ export function buildCharmMeshes(kind: CharmShapeId): { rim: MeshData; face: Mes
 
   const faceZ = halfD;
   const domeLift = 0.016;
+  const pipBase = faceZ + domeLift - 0.002;
+  const pipTip = faceZ + domeLift + 0.018;
 
-  // Subtle center detent micro-stud on front & back faces (visible tactile dot on beveled hex!)
-  if (kind === 'hex') {
-    const addDetentDot = (zSign: 1 | -1) => {
-      const segs = 16;
-      const dotR = 0.028;
-      const zBase = zSign * (faceZ + domeLift - 0.002);
-      const zTip = zSign * (faceZ + domeLift + 0.016);
-      const cIdx = pushV(rimB, 0, 0, zTip, 0, 0, zSign, 0.5);
-      const baseRing = rimB.pos.length / 3;
-      for (let s = 0; s < segs; s++) {
-        const a = (Math.PI * 2 * s) / segs;
-        const ca = Math.cos(a);
-        const sa = Math.sin(a);
-        pushV(rimB, ca * dotR, sa * dotR, zBase, ca * 0.9, sa * 0.9, zSign * 0.42, s / segs);
-      }
-      for (let s = 0; s < segs; s++) {
-        const next = (s + 1) % segs;
-        if (zSign === 1) {
-          rimB.idx.push(cIdx, baseRing + s, baseRing + next);
-        } else {
-          rimB.idx.push(cIdx, baseRing + next, baseRing + s);
-        }
-      }
-    };
-    addDetentDot(1);
-    addDetentDot(-1);
+  // Signature tactile hardware detents per silhouette
+  if (kind === 'keycap') {
+    // Tactile homing dot near bottom of keycap face (like mechanical keyboard homing bump)
+    addDetentPip(rimB, 0, -0.34, 0.036, pipBase, pipTip, 1);
+    addDetentPip(rimB, 0, -0.34, 0.036, pipBase, pipTip, -1);
+  } else if (kind === 'knob') {
+    // Encoder pointer indicator dot at 12 o'clock
+    addDetentPip(rimB, 0, 0.44, 0.044, pipBase, pipTip, 1);
+    addDetentPip(rimB, 0, 0.44, 0.044, pipBase, pipTip, -1);
+  } else if (kind === 'capsule') {
+    // Dual opposing detent pips at capsule foci
+    addDetentPip(rimB, -0.38, 0, 0.034, pipBase, pipTip, 1);
+    addDetentPip(rimB, 0.38, 0, 0.034, pipBase, pipTip, 1);
+    addDetentPip(rimB, -0.38, 0, 0.034, pipBase, pipTip, -1);
+    addDetentPip(rimB, 0.38, 0, 0.034, pipBase, pipTip, -1);
+  } else if (kind === 'starburst') {
+    // Central ratchet axle stud
+    addDetentPip(rimB, 0, 0, 0.052, pipBase, pipTip + 0.004, 1);
+    addDetentPip(rimB, 0, 0, 0.052, pipBase, pipTip + 0.004, -1);
   }
 
-  // Build Group B: Smooth slightly-domed front & back graphic face plates
+  // Group B: Smooth slightly-domed front & back graphic face plates
   const faceB = createBuilder();
   const buildFacePlate = (zSign: 1 | -1) => {
     const midPts = innerPlatePts.map(([x, y]) => [x * 0.52, y * 0.52] as Pt);
@@ -362,14 +415,13 @@ export function buildCharmMeshes(kind: CharmShapeId): { rim: MeshData; face: Mes
 }
 
 /**
- * Generates crisp 0..24 SVG glyph paths for a Beveled Charm (outer chamfer silhouette + inner plate)
+ * Generates crisp 0..24 SVG glyph paths for a Hardware Token (outer chamfer silhouette + inner plate)
  * for instant handoff into the 0-WebGL Detent UI Kit.
  */
 export function charmToGlyphPaths(kind: CharmShapeId): { a: string[]; b: string[] } {
   const fmt = (v: number) => v.toFixed(2).replace(/\.?0+$/, '');
   const toPath = (pts: Pt[], scale: number): string => {
     if (pts.length < 3) return '';
-    // Downsample slightly for compact SVG string while preserving silky curves
     const step = Math.max(1, Math.floor(pts.length / 36));
     let d = `M${fmt(12 + pts[0][0] * scale)} ${fmt(12 - pts[0][1] * scale)}`;
     for (let i = step; i < pts.length; i += step) {
@@ -379,7 +431,8 @@ export function charmToGlyphPaths(kind: CharmShapeId): { a: string[]; b: string[
   };
 
   const outer = getCharmContour(kind);
-  const inner = safeInset(outer, kind === 'clover' ? 0.17 : 0.21).pts;
+  const insetW = kind === 'starburst' ? 0.16 : kind === 'knob' ? 0.18 : 0.21;
+  const inner = safeInset(outer, insetW).pts;
   return {
     a: [toPath(outer, 9.6)],
     b: [toPath(inner, 9.6)]

@@ -9,7 +9,7 @@ export type KitStep = 'element' | 'finish' | 'feel' | 'export';
 
 export type CanvasBackdrop = 'dark' | 'light' | 'tinted';
 
-export type CharmSelection = 'cycle' | 'hex' | 'clover' | 'pentagon' | 'pick' | 'coin';
+export type CharmSelection = 'cycle' | 'keycap' | 'knob' | 'capsule' | 'starburst' | 'shield';
 
 // Tier 1 Composable 3-Slot Finish Stack: 9 Base x 8 Screen x 6 Post = 432 looks!
 export type BaseOperator =

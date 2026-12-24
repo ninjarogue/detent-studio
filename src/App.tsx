@@ -21,7 +21,7 @@ import type { SculptFormId } from './core/types';
 const DEFAULT_KIT_VIEW: KitViewportTransform = { scale: 1.08, x: 0, y: 0 };
 
 const FORM_DISPLAY_NAMES: Record<SculptFormId, string> = {
-  charms: 'Beveled Charms',
+  charms: 'Hardware Tokens',
   'chrono-dial': 'Chrono Dial',
   iris: 'Aperture Iris',
   prism: 'Faceted Prism',
@@ -290,7 +290,7 @@ const DetentShell: React.FC = () => {
   const handleWearInKit = useCallback(() => {
     const charmGlyph =
       formId === 'charms'
-        ? charmToGlyphPaths(charmMode === 'cycle' ? 'hex' : charmMode)
+        ? charmToGlyphPaths(charmMode === 'cycle' ? 'keycap' : charmMode)
         : null;
     const synthParts = partsActive ? partsToGlyphPaths(parts) : null;
     const glyphPathsA = charmGlyph
@@ -309,7 +309,7 @@ const DetentShell: React.FC = () => {
     const signalName =
       formId === 'charms'
         ? charmMode === 'cycle'
-          ? 'Beveled Charms'
+          ? 'Hardware Tokens'
           : CHARM_META[charmMode].name
         : formId === 'custom-grid'
           ? `${grid.mode.toUpperCase()} Sculpt`

@@ -29,34 +29,40 @@ import type {
 } from '../core/types';
 
 const SCULPT_FORMS: Array<{ id: SculptFormId; name: string; tag: string; desc: string }> = [
-  { id: 'charms',      name: 'Beveled Charms', tag: 'Charm', desc: '5 chamfered cel-shaded shapes' },
-  { id: 'chrono-dial', name: 'Chrono Dial',    tag: '3D',    desc: 'Bezel ring + 12 index detents + sweep arc' },
-  { id: 'iris',        name: 'Aperture Iris',  tag: 'Grid',  desc: '12-spoke kinetic shutter' },
-  { id: 'prism',       name: 'Faceted Prism',  tag: 'Grid',  desc: 'Isometric crystal cluster' },
-  { id: 'torusknot',   name: 'Sculpted Knot',  tag: '3D',    desc: 'Woven knot + editable rings' },
-  { id: 'gyro',        name: 'Double Gyro',    tag: '3D',    desc: 'Nested orbital precision rings' }
+  { id: 'chrono-dial', name: 'Chrono Dial',     tag: '3D',    desc: 'Bezel ring + 12 index detents + sweep arc' },
+  { id: 'iris',        name: 'Aperture Iris',   tag: 'Grid',  desc: '12-spoke kinetic shutter — ideal for LED Matrix' },
+  { id: 'charms',      name: 'Hardware Tokens', tag: 'Token', desc: '5 sculpted DETENT hardware silhouettes' },
+  { id: 'prism',       name: 'Faceted Prism',   tag: 'Grid',  desc: 'Isometric crystal cluster' },
+  { id: 'torusknot',   name: 'Sculpted Knot',   tag: '3D',    desc: 'Woven knot + editable rings' },
+  { id: 'gyro',        name: 'Double Gyro',     tag: '3D',    desc: 'Nested orbital precision rings' }
 ];
 
 const CHARM_CHOICES: Array<{ id: CharmSelection; label: string }> = [
-  { id: 'cycle',    label: 'Cycle All 5' },
-  { id: 'hex',      label: 'Hex' },
-  { id: 'clover',   label: 'Clover' },
-  { id: 'pentagon', label: 'Penta' },
-  { id: 'pick',     label: 'Pick' },
-  { id: 'coin',     label: 'Coin' }
+  { id: 'cycle',     label: 'Cycle All 5' },
+  { id: 'keycap',    label: 'Keycap' },
+  { id: 'knob',      label: 'Knob' },
+  { id: 'capsule',   label: 'Capsule' },
+  { id: 'starburst', label: 'Detent' },
+  { id: 'shield',    label: 'Shield' }
 ];
 
-const CHARM_LOOKS: Array<{ name: string; finishId: string; paletteId: string; dot: string }> = [
-  { name: 'Lavender',   finishId: 'iridescent-cel',   paletteId: 'lavender',   dot: '#df85c4' },
-  { name: 'Ice Glass',  finishId: 'glossy-glass',     paletteId: 'ice-glass',  dot: '#89c9e8' },
-  { name: 'Sage Clay',  finishId: 'mottled-clay',     paletteId: 'sage-clay',  dot: '#6b9470' },
-  { name: 'Terracotta', finishId: 'mottled-clay',     paletteId: 'terracotta', dot: '#de8363' },
-  { name: 'Warm Cream', finishId: 'editorial-vector', paletteId: 'cream-ink',  dot: '#9a9183' }
+const STUDIO_LOOKS: Array<{
+  name: string;
+  finishId: string;
+  paletteId: string;
+  backdrop: 'dark' | 'light' | 'tinted';
+  dot: string;
+}> = [
+  { name: 'Ice Glass',  finishId: 'glossy-glass',     paletteId: 'ice-glass',  backdrop: 'tinted', dot: '#7dc5e6' },
+  { name: 'LED OLED',   finishId: 'led-matrix',       paletteId: 'mono',       backdrop: 'dark',   dot: '#a8d5e5' },
+  { name: 'Sage Clay',  finishId: 'mottled-clay',     paletteId: 'sage-clay',  backdrop: 'tinted', dot: '#6b9470' },
+  { name: 'Teenage',    finishId: 'editorial-vector', paletteId: 'te-orange',  backdrop: 'tinted', dot: '#ff5500' },
+  { name: 'Terracotta', finishId: 'mottled-clay',     paletteId: 'terracotta', backdrop: 'tinted', dot: '#de8363' }
 ];
 
 const BEHAVIORS: Array<{ id: MotionBehavior; name: string }> = [
-  { id: 'cycle',   name: 'Cycle' },
   { id: 'spin',    name: 'Spin' },
+  { id: 'cycle',   name: 'Cycle' },
   { id: 'breathe', name: 'Breathe' },
   { id: 'cascade', name: 'Cascade' },
   { id: 'stepped', name: 'Stepped' },
@@ -99,6 +105,8 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
 }) => {
   const {
     dark,
+    backdrop,
+    setBackdrop,
     panelOpen,
     signalsStep,
     setSignalsStep,
@@ -148,8 +156,16 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
         filled: preset.filled,
         arcStrokes: []
       }));
+      if (motion.behavior === 'cycle') {
+        setMotion((m) => ({ ...m, behavior: 'spin' }));
+      }
     } else if (isPartsForm(id)) {
       loadPartsPreset(id);
+      if (motion.behavior === 'cycle') {
+        setMotion((m) => ({ ...m, behavior: 'spin' }));
+      }
+    } else if (id === 'charms') {
+      setMotion((m) => ({ ...m, behavior: 'cycle' }));
     }
   };
 
@@ -165,13 +181,22 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
         body: JSON.stringify({ prompt: q })
       });
       if (resp.ok) {
-        const data = (await resp.json()) as { svg?: string };
+        const data = (await resp.json()) as { svg?: string; mode?: 'nb3' | 'gemini' | 'procedural' };
         if (data.svg) {
           const polys = parseSvgToPolygons(data.svg);
           if (polys.length) {
             setCustomSvgPolygons(polys);
             setFormId('custom-svg');
-            setAiMsg(`Extruded "${q}" via Nano Banana 3!`);
+            if (motion.behavior === 'cycle') {
+              setMotion((m) => ({ ...m, behavior: 'spin' }));
+            }
+            const sourceLabel =
+              data.mode === 'nb3'
+                ? 'Nano Banana 3'
+                : data.mode === 'gemini'
+                  ? 'Gemini Vector'
+                  : 'Procedural Fallback';
+            setAiMsg(`Extruded "${q}" via ${sourceLabel} (${polys.length} contour${polys.length > 1 ? 's' : ''})`);
             setAiBusy(false);
             return;
           }
@@ -295,7 +320,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                         </div>
                         <div className="text-[10px] mt-0.5 flex items-center justify-between" style={{ color: 'var(--st-muted)' }}>
                           <span>
-                            {f.tag === '3D' ? '3D Parts' : f.tag === 'Charm' ? '5 Charms' : '2D Grid'}
+                            {f.tag === '3D' ? '3D Parts' : f.tag === 'Token' ? '5 Tokens' : '2D Grid'}
                           </span>
                         </div>
                       </button>
@@ -303,72 +328,75 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                   })}
                 </div>
 
-                {formId === 'charms' ? (
-                  <div className="space-y-2.5 pt-2 border-t" style={{ borderColor: 'var(--st-rim)' }}>
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-medium block" style={{ color: 'var(--st-muted)' }}>
-                        Charm Silhouette
-                      </span>
-                      <div className="grid grid-cols-3 gap-1">
-                        {CHARM_CHOICES.map((ch) => {
-                          const on = charmMode === ch.id;
-                          return (
-                            <button
-                              key={ch.id}
-                              type="button"
-                              data-charm={ch.id}
-                              onClick={() => setCharmMode(ch.id)}
-                              className="tactile h-7 px-1.5 rounded-lg text-[11px] font-medium cursor-pointer truncate"
-                              style={{
-                                background: on ? 'var(--st-accent)' : 'var(--st-subtle)',
-                                color: on ? 'var(--st-accent-ink)' : 'var(--st-muted)'
-                              }}
-                            >
-                              {ch.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                {/* Quick Signature Studio Looks (Ice Glass B, LED OLED D, Sage Clay, Teenage, Terracotta) */}
+                <div className="space-y-1 pt-2 border-t" style={{ borderColor: 'var(--st-rim)' }}>
+                  <span className="text-[11px] font-medium block" style={{ color: 'var(--st-muted)' }}>
+                    Studio Looks
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {STUDIO_LOOKS.map((lk) => {
+                      const on =
+                        palette.id === lk.paletteId &&
+                        finish.id === lk.finishId &&
+                        backdrop === lk.backdrop;
+                      return (
+                        <button
+                          key={lk.name}
+                          type="button"
+                          data-studio-look={lk.paletteId}
+                          onClick={() => {
+                            const f = CURATED_FINISHES.find((x) => x.id === lk.finishId);
+                            const p = CURATED_PALETTES.find((x) => x.id === lk.paletteId);
+                            if (f) setFinish(f);
+                            if (p) setPalette(p);
+                            setBackdrop(lk.backdrop);
+                          }}
+                          className="tactile h-6 px-2 rounded-full text-[10.5px] font-medium cursor-pointer flex items-center gap-1.5"
+                          style={{
+                            background: on ? 'var(--st-subtle-hover)' : 'var(--st-subtle)',
+                            border: on ? '1px solid var(--st-rim-bright)' : '1px solid transparent',
+                            color: 'var(--st-ink)'
+                          }}
+                        >
+                          <span className="w-2 h-2 rounded-full shrink-0" style={{ background: lk.dot }} />
+                          <span>{lk.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-medium block" style={{ color: 'var(--st-muted)' }}>
-                        Cel Material Looks
-                      </span>
-                      <div className="flex flex-wrap gap-1">
-                        {CHARM_LOOKS.map((lk) => {
-                          const on = palette.id === lk.paletteId && finish.id === lk.finishId;
-                          return (
-                            <button
-                              key={lk.name}
-                              type="button"
-                              data-charm-look={lk.paletteId}
-                              onClick={() => {
-                                const f = CURATED_FINISHES.find((x) => x.id === lk.finishId);
-                                const p = CURATED_PALETTES.find((x) => x.id === lk.paletteId);
-                                if (f) setFinish(f);
-                                if (p) setPalette(p);
-                              }}
-                              className="tactile h-6 px-2 rounded-full text-[10.5px] font-medium cursor-pointer flex items-center gap-1.5"
-                              style={{
-                                background: on ? 'var(--st-subtle-hover)' : 'var(--st-subtle)',
-                                border: on ? '1px solid var(--st-rim-bright)' : '1px solid transparent',
-                                color: 'var(--st-ink)'
-                              }}
-                            >
-                              <span className="w-2 h-2 rounded-full shrink-0" style={{ background: lk.dot }} />
-                              <span>{lk.name}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                {formId === 'charms' ? (
+                  <div className="space-y-1.5 pt-2 border-t" style={{ borderColor: 'var(--st-rim)' }}>
+                    <span className="text-[11px] font-medium block" style={{ color: 'var(--st-muted)' }}>
+                      Token Silhouette
+                    </span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {CHARM_CHOICES.map((ch) => {
+                        const on = charmMode === ch.id;
+                        return (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            data-charm={ch.id}
+                            onClick={() => setCharmMode(ch.id)}
+                            className="tactile h-7 px-1.5 rounded-lg text-[11px] font-medium cursor-pointer truncate"
+                            style={{
+                              background: on ? 'var(--st-accent)' : 'var(--st-subtle)',
+                              color: on ? 'var(--st-accent-ink)' : 'var(--st-muted)'
+                            }}
+                          >
+                            {ch.label}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 ) : isPartsForm(formId) ? (
                   <PartsInspector />
                 ) : (
                   <p className="text-[11px] px-1 leading-relaxed" style={{ color: 'var(--st-muted)' }}>
-                    Tip: switch to <strong>Grid</strong> to paint individual cells directly, or pick <strong>Sculpted Knot / Gyro / Orb</strong> to edit 3D rings on canvas.
+                    Tip: try <strong>LED OLED</strong> above for dot-matrix iris blades, or switch to <strong>Grid</strong> to paint individual cells.
                   </p>
                 )}
               </div>
