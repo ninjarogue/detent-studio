@@ -108,7 +108,7 @@ export interface MotionState {
   agentState: AgentState;
 }
 
-export type KitElementId = 'kit' | 'button' | 'toggle' | 'card' | 'prompt';
+export type KitElementId = 'kit' | 'button' | 'toggle' | 'card';
 
 export interface FeelTokens {
   radius: number;   // 0..28 px

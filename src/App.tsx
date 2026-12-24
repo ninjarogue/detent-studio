@@ -15,6 +15,7 @@ import {
 } from './signals/gridEngine';
 import { isPartsForm, partsToGlyphPaths } from './signals/partsModel';
 import { DetentWebGLRenderer } from './signals/webglRenderer';
+import { HeroPickerLab } from './lab/HeroPickerLab';
 import type { SculptFormId } from './core/types';
 
 const DEFAULT_KIT_VIEW: KitViewportTransform = { scale: 1.08, x: 0, y: 0 };
@@ -434,10 +435,36 @@ const DetentShell: React.FC = () => {
   );
 };
 
-export const App: React.FC = () => (
-  <DetentProvider>
-    <DetentShell />
-  </DetentProvider>
-);
+function isHeroLabRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const params = new URLSearchParams(window.location.search);
+  return path === '/hero-lab' || params.get('lab') === 'hero';
+}
+
+export const App: React.FC = () => {
+  const [heroLab, setHeroLab] = useState<boolean>(isHeroLabRoute);
+
+  useEffect(() => {
+    const sync = () => setHeroLab(isHeroLabRoute());
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
+
+  const handleBackToStudio = useCallback(() => {
+    window.history.pushState(null, '', '/');
+    setHeroLab(false);
+  }, []);
+
+  if (heroLab) {
+    return <HeroPickerLab onBackToStudio={handleBackToStudio} />;
+  }
+
+  return (
+    <DetentProvider>
+      <DetentShell />
+    </DetentProvider>
+  );
+};
 
 export default App;

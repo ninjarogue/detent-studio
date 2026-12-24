@@ -92,10 +92,11 @@ body.studio-light #kit-stage {
 
 .dt-harmony-grid {
   width: 100%;
+  max-width: 720px;
   display: grid;
-  grid-template-columns: minmax(0, 1.14fr) minmax(0, 0.86fr);
-  gap: 20px;
-  align-items: stretch;
+  grid-template-columns: minmax(248px, 0.92fr) minmax(0, 1.08fr);
+  gap: 24px;
+  align-items: center;
 }
 
 .dt-harmony-left {
@@ -103,17 +104,26 @@ body.studio-light #kit-stage {
   flex-direction: column;
   gap: 16px;
   justify-content: center;
+  align-items: stretch;
 }
 
 .dt-controls-row {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
 }
 
-.dt-controls-row > .dt-btn {
-  flex: 1 1 224px;
+.dt-controls-row > .dt-btn-wrap,
+.dt-controls-row > .dt-toggle-wrap {
+  width: 100%;
+  flex: none;
+}
+
+.dt-controls-row > .dt-toggle-wrap > .dt-toggle {
+  width: 100%;
+  justify-content: space-between;
+  padding: 13px 16px;
 }
 
 .dt-solo-wrap {
@@ -1076,196 +1086,6 @@ body.studio-light #kit-stage[data-post="scanline"] .dt-post-layer {
 }
 
 /* ============================================================================
-   COMPONENT 4: .dt-prompt — Interactive 6-State AI Signal Bar
-   ============================================================================ */
-
-.dt-prompt-wrap {
-  position: relative;
-  width: 100%;
-  max-width: 560px;
-}
-
-.dt-prompt {
-  --dt-glyph-a: var(--dt-ink);
-  --dt-glyph-b: var(--g-c2);
-
-  position: relative;
-  width: 100%;
-  padding: 13px 14px;
-  border-radius: calc(var(--g-radius) * 1.1);
-  border: var(--g-border) solid var(--dt-border-col);
-  background: var(--dt-surface);
-  color: var(--dt-ink);
-  box-shadow: var(--dt-shadow);
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  transition: border-color 180ms ease, box-shadow var(--g-spring);
-}
-
-.dt-prompt.is-hero {
-  padding: 18px 20px;
-  gap: 14px;
-}
-
-.dt-prompt[data-state="listening"] {
-  border-color: var(--g-c2);
-}
-
-.dt-prompt[data-state="success"] {
-  border-color: #10b981;
-}
-
-.dt-prompt-bar {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-}
-
-.dt-prompt-glyph-box {
-  width: 34px;
-  height: 34px;
-  border-radius: calc(max(6px, var(--g-radius)) * 0.65);
-  background: var(--g-c3);
-  border: 1px solid color-mix(in srgb, var(--g-c1) 18%, var(--g-c3));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  --dt-glyph-a: var(--g-c1);
-  --dt-glyph-b: var(--g-c2);
-}
-
-.dt-prompt-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--dt-ink);
-  font-family: inherit;
-  font-size: 13.5px;
-  font-weight: 500;
-  user-select: text;
-}
-
-.dt-prompt-input::placeholder {
-  color: var(--dt-subink);
-}
-
-.dt-prompt-run {
-  position: relative;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: calc(max(5px, var(--g-radius)) * 0.6);
-  border: 1px solid color-mix(in srgb, var(--g-c3) 35%, var(--g-c2) 65%);
-  background: var(--g-c2);
-  color: var(--g-on-c2, #0b0d12);
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: transform var(--g-spring), filter 150ms ease;
-}
-
-.dt-prompt-run:hover {
-  filter: brightness(1.06);
-}
-
-.dt-prompt-run:active {
-  transform: scale(0.95);
-}
-
-.dt-prompt-status-line {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-family: var(--dt-font-mono);
-  font-size: 10.5px;
-  color: var(--dt-subink);
-}
-
-.dt-prompt-progress {
-  position: relative;
-  z-index: 2;
-  width: 100%;
-  height: 2px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--dt-ink) 12%, transparent);
-  overflow: hidden;
-}
-
-.dt-prompt-progress-fill {
-  height: 100%;
-  width: 0%;
-  border-radius: 999px;
-  background: var(--g-c2);
-  transition: width 260ms ease, background 200ms ease;
-}
-
-.dt-prompt[data-state="idle"] .dt-prompt-progress-fill { width: 0%; }
-.dt-prompt[data-state="listening"] .dt-prompt-progress-fill { width: 32%; animation: dtPulseWidth 1.2s ease-in-out infinite; }
-.dt-prompt[data-state="thinking"] .dt-prompt-progress-fill { width: 42%; animation: dtIndeterminate 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
-.dt-prompt[data-state="searching"] .dt-prompt-progress-fill { width: 36%; animation: dtSweepBar 1.15s ease-in-out infinite alternate; }
-.dt-prompt[data-state="streaming"] .dt-prompt-progress-fill { width: 78%; animation: dtStreamBar 0.9s linear infinite; background: linear-gradient(90deg, var(--g-c2), var(--g-c1), var(--g-c2)); background-size: 200% 100%; }
-.dt-prompt[data-state="success"] .dt-prompt-progress-fill { width: 100%; background: #10b981; }
-
-.dt-state-chips {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 4px;
-}
-
-.dt-state-chip {
-  flex: 1 1 auto;
-  height: 24px;
-  padding: 0 6px;
-  border-radius: calc(max(4px, var(--g-radius)) * 0.55);
-  border: 1px solid color-mix(in srgb, var(--dt-ink) 16%, transparent);
-  background: color-mix(in srgb, var(--dt-ink) 6%, transparent);
-  color: var(--dt-subink);
-  font-family: var(--dt-font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  text-align: center;
-  cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform var(--g-spring);
-}
-
-.dt-state-chip:hover {
-  background: color-mix(in srgb, var(--dt-ink) 12%, transparent);
-  color: var(--dt-ink);
-}
-
-.dt-state-chip.is-active {
-  background: var(--g-c2);
-  color: var(--g-on-c2, #0b0d12);
-  border-color: color-mix(in srgb, var(--g-c3) 35%, var(--g-c2) 65%);
-}
-
-.dt-state-chip.is-active[data-chip="success"] {
-  background: #10b981;
-  color: #052e16;
-  border-color: #059669;
-}
-
-/* ============================================================================
    LIVE SIGNAL GLYPH ANIMATIONS (All 6 Agent States)
    ============================================================================ */
 
@@ -1417,26 +1237,6 @@ body.studio-light #kit-stage[data-post="scanline"] .dt-post-layer {
   100% { opacity: 1; transform: scale(1); }
 }
 
-@keyframes dtPulseWidth {
-  0%, 100% { opacity: 0.55; transform: scaleX(0.82); transform-origin: left; }
-  50% { opacity: 1; transform: scaleX(1.15); transform-origin: left; }
-}
-
-@keyframes dtIndeterminate {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(280%); }
-}
-
-@keyframes dtSweepBar {
-  0% { transform: translateX(0%); }
-  100% { transform: translateX(178%); }
-}
-
-@keyframes dtStreamBar {
-  0% { background-position: 200% 0; }
-  100% { background-position: 0% 0; }
-}
-
 @media (max-width: 780px) {
   #kit-stage {
     padding: 64px 14px 84px 14px;
@@ -1458,14 +1258,10 @@ body.studio-light #kit-stage[data-post="scanline"] .dt-post-layer {
   .dt-btn,
   .dt-toggle,
   .dt-toggle-thumb,
-  .dt-card-wrap,
-  .dt-prompt-run,
-  .dt-state-chip,
-  .dt-prompt-progress-fill {
+  .dt-card-wrap {
     transition: none !important;
   }
-  .dt-glyph-wrap *,
-  .dt-prompt-progress-fill {
+  .dt-glyph-wrap * {
     animation: none !important;
   }
   .dt-card-wrap {

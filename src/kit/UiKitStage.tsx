@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Square } from 'lucide-react';
 import { useDetent } from '../core/store';
 import { compileFinishToCssVars, computeRuntimeBudget } from '../core/finishes';
 import { getContrastRatio } from '../core/palettes';
@@ -18,15 +17,6 @@ export interface UiKitStageProps {
   panMode: boolean;
   onResetView: () => void;
 }
-
-const STATE_CHIPS: Array<{ id: AgentState; label: string; promptCopy: string; statusLine: string }> = [
-  { id: 'idle',      label: 'Idle',      promptCopy: 'Ask your signal anything…',                 statusLine: 'Standby · Ready for input' },
-  { id: 'listening', label: 'Listening', promptCopy: 'Listening to intent capture…',              statusLine: 'Audio / input lock acquired' },
-  { id: 'thinking',  label: 'Thinking',  promptCopy: 'Composing Base × Screen × Post recipe…',    statusLine: 'Reasoning · 288 finishes indexed' },
-  { id: 'searching', label: 'Searching', promptCopy: 'Scanning WCAG contrast & token rails…',     statusLine: 'Verifying OKLCH gamut & density' },
-  { id: 'streaming', label: 'Streaming', promptCopy: 'Emitting zero-WebGL CSS & SVG paths…',    statusLine: 'Streaming · 60 fps deterministic' },
-  { id: 'success',   label: 'Done',      promptCopy: 'Specimen verified and locked to kit.',      statusLine: 'Complete · Contract passed' }
-];
 
 const FALLBACK_A = ['M12 3.5 L20.5 12 L12 20.5 L3.5 12 Z'];
 const FALLBACK_B = ['M12 8.2 L15.8 12 L12 15.8 L8.2 12 Z'];
@@ -531,8 +521,6 @@ export const UiKitStage: React.FC<UiKitStageProps> = ({
   } = useDetent();
 
   const [switchOn, setSwitchOn] = useState(true);
-  const [flowRunning, setFlowRunning] = useState(false);
-  const [promptDraft, setPromptDraft] = useState('');
   const [isPanning, setIsPanning] = useState(false);
   const [isWheeling, setIsWheeling] = useState(false);
   const timersRef = useRef<number[]>([]);
@@ -628,7 +616,7 @@ export const UiKitStage: React.FC<UiKitStageProps> = ({
 
       const target = e.target as HTMLElement | null;
       const isInteractiveChild = Boolean(
-        target?.closest('button, input, textarea, select, [role="switch"], .dt-btn, .dt-toggle, .dt-prompt, .dt-card')
+        target?.closest('button, input, textarea, select, [role="switch"], .dt-btn, .dt-toggle, .dt-card')
       );
 
       const shouldPan =
@@ -705,7 +693,7 @@ export const UiKitStage: React.FC<UiKitStageProps> = ({
   const handleStageDoubleClick = useCallback(
     (e: React.MouseEvent<HTMLElement>) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest('button, input, textarea, [role="switch"], .dt-btn, .dt-toggle, .dt-prompt, .dt-card')) {
+      if (target?.closest('button, input, textarea, [role="switch"], .dt-btn, .dt-toggle, .dt-card')) {
         return;
       }
       onResetView();
@@ -732,12 +720,9 @@ export const UiKitStage: React.FC<UiKitStageProps> = ({
     } as React.CSSProperties;
   }, [finish, palette, feel]);
 
-  const activeChipMeta = STATE_CHIPS.find((c) => c.id === kitAgentState) || STATE_CHIPS[0];
-
   // Action button click cycle: idle -> thinking -> streaming -> success -> idle
   const handleButtonClick = useCallback(() => {
     clearTimers();
-    setFlowRunning(false);
     const seq: Array<{ state: AgentState; delay: number }> = [
       { state: 'thinking', delay: 0 },
       { state: 'streaming', delay: 900 },
@@ -748,39 +733,6 @@ export const UiKitStage: React.FC<UiKitStageProps> = ({
       const id = window.setTimeout(() => setKitAgentState(step.state), step.delay);
       timersRef.current.push(id);
     }
-  }, [clearTimers, setKitAgentState]);
-
-  // 6-State AI Signal Bar auto-flow
-  const handleRunFlow = useCallback(() => {
-    if (flowRunning) {
-      clearTimers();
-      setFlowRunning(false);
-      setKitAgentState('idle');
-      return;
-    }
-    clearTimers();
-    setFlowRunning(true);
-    const seq: Array<{ state: AgentState; delay: number }> = [
-      { state: 'listening', delay: 0 },
-      { state: 'thinking', delay: 850 },
-      { state: 'searching', delay: 1950 },
-      { state: 'streaming', delay: 3100 },
-      { state: 'success', delay: 4450 },
-      { state: 'idle', delay: 5900 }
-    ];
-    for (const step of seq) {
-      const id = window.setTimeout(() => {
-        setKitAgentState(step.state);
-        if (step.state === 'idle') setFlowRunning(false);
-      }, step.delay);
-      timersRef.current.push(id);
-    }
-  }, [clearTimers, flowRunning, setKitAgentState]);
-
-  const handleSelectChip = useCallback((state: AgentState) => {
-    clearTimers();
-    setFlowRunning(false);
-    setKitAgentState(state);
   }, [clearTimers, setKitAgentState]);
 
   // Smooth 3D cursor tilt on graphic card
@@ -913,69 +865,6 @@ export const UiKitStage: React.FC<UiKitStageProps> = ({
     </div>
   );
 
-  const renderPrompt = (hero = false) => (
-    <div className="dt-prompt-wrap">
-      <RegistrationMarks />
-      <div
-        className={`dt-prompt dt-surface dt-interactive ${hero ? 'is-hero' : ''}`}
-        data-state={kitAgentState}
-        onPointerMove={handlePointerGlow}
-      >
-        <SurfaceOverlays />
-        <div className="dt-prompt-bar">
-          <div className="dt-prompt-glyph-box">
-            <LiveSignalGlyph
-              signal={activeSignal}
-              finish={finish}
-              palette={palette}
-              agentState={kitAgentState}
-              size={20}
-            />
-          </div>
-          <input
-            type="text"
-            className="dt-prompt-input"
-            value={promptDraft}
-            onChange={(e) => setPromptDraft(e.target.value)}
-            placeholder={activeChipMeta.promptCopy}
-            aria-label="Agent signal command"
-          />
-          <button
-            type="button"
-            className="dt-prompt-run"
-            onClick={handleRunFlow}
-          >
-            {flowRunning ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
-            <span>{flowRunning ? 'Stop' : 'Run Flow'}</span>
-          </button>
-        </div>
-
-        <div className="dt-prompt-progress" aria-hidden="true">
-          <div className="dt-prompt-progress-fill" />
-        </div>
-
-        <div className="dt-prompt-status-line">
-          <span>{activeChipMeta.statusLine}</span>
-          <span>{activeChipMeta.label.toUpperCase()}</span>
-        </div>
-
-        <div className="dt-state-chips" role="group" aria-label="Agent states">
-          {STATE_CHIPS.map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              data-chip={chip.id}
-              className={`dt-state-chip ${kitAgentState === chip.id ? 'is-active' : ''}`}
-              onClick={() => handleSelectChip(chip.id)}
-            >
-              {chip.label}
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-
   const stageClasses = [
     panelOpen ? 'has-panel' : '',
     panMode ? 'is-hand-mode' : '',
@@ -1022,7 +911,6 @@ export const UiKitStage: React.FC<UiKitStageProps> = ({
                 {renderButton(false)}
                 {renderToggle(false)}
               </div>
-              {renderPrompt(false)}
             </div>
             {renderCard(false)}
           </div>
@@ -1051,15 +939,6 @@ export const UiKitStage: React.FC<UiKitStageProps> = ({
             {renderCard(true)}
             <div className="dt-solo-meta">
               Move cursor over card for 3D tilt · {finish.screen === 'led' ? 'LED matrix rasterizer' : 'Live vector glyph'}
-            </div>
-          </div>
-        )}
-
-        {kitElement === 'prompt' && (
-          <div className="dt-solo-wrap">
-            {renderPrompt(true)}
-            <div className="dt-solo-meta">
-              6-State Agent Signal Contract · {activeSignal.name}
             </div>
           </div>
         )}

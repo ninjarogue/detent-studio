@@ -422,7 +422,7 @@ Palette Name: **${palette.name}** (\`${palette.id}\`)
 
 | Token | Value | Description |
 | --- | --- | --- |
-| \`--g-radius\` | \`${feel.radius}px\` | Global corner radius across buttons, switches, cards, and prompt bar |
+| \`--g-radius\` | \`${feel.radius}px\` | Global corner radius across buttons, switches, and cards |
 | \`--g-depth\` | \`${feel.depth}px\` | Press-block offset shadow / detent travel distance |
 | \`--g-border\` | \`${feel.border}px\` | Structural ink / hairline stroke width |
 | \`--g-pitch\` | \`${feel.ledPitch}px\` | LED dot-matrix cell pitch when \`screen === 'led'\` |

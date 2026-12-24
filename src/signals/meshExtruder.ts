@@ -537,8 +537,9 @@ export function buildRingMesh(R = 0.86, tube = 0.042, arcSweep = 1.0): MeshData 
     }
   }
 
-  // Watertight rounded endcaps for open kinetic arc rings
+  // Watertight smooth hemispherical capsule endcaps for open kinetic arc rings
   if (!isClosed) {
+    const capRings = 5;
     const addCap = (u: number, dirSign: 1 | -1, ph: number) => {
       const cu = Math.cos(u);
       const su = Math.sin(u);
@@ -547,24 +548,39 @@ export function buildRingMesh(R = 0.86, tube = 0.042, arcSweep = 1.0): MeshData 
       // Tangent along ring at u is (-su, cu, 0)
       const tx = -su * dirSign;
       const ty = cu * dirSign;
-      const centerIdx = b.pos.length / 3;
-      pushVert(b, cx + tx * tube * 0.45, cy + ty * tube * 0.45, 0, tx, ty, 0, ph);
-      const rimBase = b.pos.length / 3;
-      for (let j = 0; j <= vSegs; j++) {
-        const v = (j / vSegs) * tau;
-        const cv = Math.cos(v);
-        const sv = Math.sin(v);
-        const rx = cu * cv;
-        const ry = su * cv;
-        const rz = sv;
-        const nn = norm3(rx * 0.6 + tx * 0.8, ry * 0.6 + ty * 0.8, rz * 0.6);
-        pushVert(b, cx + rx * tube, cy + ry * tube, rz * tube, nn[0], nn[1], nn[2], ph);
+
+      const baseRingIdx = b.pos.length / 3;
+      for (let r = 0; r <= capRings; r++) {
+        const theta = (r / capRings) * (Math.PI * 0.5);
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+        for (let j = 0; j <= vSegs; j++) {
+          const v = (j / vSegs) * tau;
+          const cv = Math.cos(v);
+          const sv = Math.sin(v);
+          // Smooth hemispherical normal blending from radial tube normal -> tangent apex
+          const rx = cu * cv;
+          const ry = su * cv;
+          const rz = sv;
+          const nx = rx * cosT + tx * sinT;
+          const ny = ry * cosT + ty * sinT;
+          const nz = rz * cosT;
+          pushVert(b, cx + nx * tube, cy + ny * tube, nz * tube, nx, ny, nz, ph);
+        }
       }
-      for (let j = 0; j < vSegs; j++) {
-        if (dirSign === 1) {
-          b.idx.push(centerIdx, rimBase + j, rimBase + j + 1);
-        } else {
-          b.idx.push(centerIdx, rimBase + j + 1, rimBase + j);
+
+      const capStride = vSegs + 1;
+      for (let r = 0; r < capRings; r++) {
+        for (let j = 0; j < vSegs; j++) {
+          const a = baseRingIdx + r * capStride + j;
+          const bIdx = baseRingIdx + (r + 1) * capStride + j;
+          const c = baseRingIdx + (r + 1) * capStride + (j + 1);
+          const d = baseRingIdx + r * capStride + (j + 1);
+          if (dirSign === 1) {
+            b.idx.push(a, bIdx, c, a, c, d);
+          } else {
+            b.idx.push(a, c, bIdx, a, d, c);
+          }
         }
       }
     };

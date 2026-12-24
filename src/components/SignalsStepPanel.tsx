@@ -281,7 +281,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                   <PartsInspector />
                 ) : (
                   <p className="text-[11px] px-1 leading-relaxed" style={{ color: 'var(--st-muted)' }}>
-                    Tip: switch to <strong>Grid</strong> to paint individual cells or draw arcs, or pick <strong>Sculpted Knot / Gyro / Orb</strong> to edit 3D rings directly on canvas.
+                    Tip: switch to <strong>Grid</strong> to paint individual cells directly, or pick <strong>Sculpted Knot / Gyro / Orb</strong> to edit 3D rings on canvas.
                   </p>
                 )}
               </div>
@@ -319,27 +319,12 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                   ))}
                 </div>
 
-                {/* Tool (Cells | Arc Pen) + Group (A/B) + Symmetry + Undo/Clear */}
+                {/* Layer (A/B) + Symmetry + Undo/Clear */}
                 <div className="flex items-center justify-between gap-1">
-                  <div className="flex items-center gap-0.5 p-0.5 rounded-lg" style={{ background: 'var(--st-subtle)' }}>
-                    {(['cells', 'arc'] as const).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        data-gtool={t}
-                        onClick={() => setGrid((g) => ({ ...g, tool: t }))}
-                        className="tactile px-2 py-0.5 rounded-md text-[11px] font-medium cursor-pointer"
-                        style={{
-                          background: grid.tool === t ? 'var(--st-accent)' : 'transparent',
-                          color: grid.tool === t ? 'var(--st-accent-ink)' : 'var(--st-muted)'
-                        }}
-                      >
-                        {t === 'cells' ? 'Cells' : 'Arc'}
-                      </button>
-                    ))}
-                  </div>
-
                   <div className="flex items-center gap-1">
+                    <span className="text-[10.5px] font-medium mr-0.5" style={{ color: 'var(--st-muted)' }}>
+                      Layer
+                    </span>
                     {(['A', 'B'] as const).map((gk) => (
                       <button
                         key={gk}
@@ -356,6 +341,9 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                         {gk}
                       </button>
                     ))}
+                  </div>
+
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() =>
@@ -364,11 +352,11 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                           symmetry: g.symmetry === 'mirror' ? 'radial' : g.symmetry === 'radial' ? 'off' : 'mirror'
                         }))
                       }
-                      className="tactile w-6 h-6 rounded-md text-[11px] font-medium cursor-pointer"
+                      className="tactile h-6 px-2 rounded-md text-[11px] font-medium cursor-pointer"
                       style={{ background: 'var(--st-subtle)', color: 'var(--st-ink)' }}
                       title="Toggle Symmetry"
                     >
-                      {grid.symmetry === 'mirror' ? '2×' : grid.symmetry === 'radial' ? '★' : '1×'}
+                      {grid.symmetry === 'mirror' ? '2× Mirror' : grid.symmetry === 'radial' ? '★ Radial' : '1× Off'}
                     </button>
                     <button
                       type="button"

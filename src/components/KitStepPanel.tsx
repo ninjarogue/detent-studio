@@ -14,11 +14,10 @@ import {
 import type { AgentState, KitElementId, KitStep } from '../core/types';
 
 const KIT_ELEMENTS: Array<{ id: KitElementId; name: string; desc: string }> = [
-  { id: 'kit',    name: 'Full UI Kit',     desc: 'Button + Switch + Card + 6-State AI Bar' },
+  { id: 'kit',    name: 'Full UI Kit',     desc: 'Action Button + Hardware Switch + Graphic Card' },
   { id: 'button', name: 'Action Button',   desc: 'Stateful CTA wearing your custom Signal' },
   { id: 'toggle', name: 'Hardware Switch', desc: 'Tactile spring detent toggle' },
-  { id: 'card',   name: 'Graphic Card',    desc: '3D cursor-tilt badge + live display' },
-  { id: 'prompt', name: 'AI Signal Bar',   desc: '6-state semantic agent bar' }
+  { id: 'card',   name: 'Graphic Card',    desc: '3D cursor-tilt badge + live display' }
 ];
 
 const AGENT_STATES: Array<{ id: AgentState; label: string }> = [

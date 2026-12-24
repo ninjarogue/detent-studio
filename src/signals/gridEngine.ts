@@ -1145,11 +1145,75 @@ export function polylineToRibbon(rawPts: Pt[], halfW: number): Pt[] | null {
 // Presets & Group Polygon Extraction
 // ============================================================================
 
-export function getPresetGridFill(formId: 'venn' | 'iris' | 'prism'): {
+export type GridPresetId = 'venn' | 'iris' | 'prism' | 'hex-reactor' | 'swiss-totem';
+
+export function getPresetGridFill(formId: GridPresetId): {
   gridPatch: Partial<GridState>;
   filled: Record<string, 'A' | 'B'>;
 } {
   const filled: Record<string, 'A' | 'B'> = {};
+
+  if (formId === 'hex-reactor') {
+    const gridPatch: Partial<GridState> = {
+      mode: 'hex',
+      symmetry: 'radial',
+      hexRings: 2,
+      depth: 0.30,
+      bevel: 0.80,
+      gap: 0.022
+    };
+    // Center core
+    filled['h:0:0'] = 'B';
+    // 3 inner spokes nestled between the outer chevron shields (60°, 180°, 300°)
+    filled['h:0:1'] = 'A';
+    filled['h:-1:0'] = 'A';
+    filled['h:1:-1'] = 'A';
+    // 3 symmetrical outer chevron shields (centered at 0°, 120°, 240°)
+    filled['h:2:-1'] = 'A';
+    filled['h:2:0'] = 'B';
+    filled['h:1:1'] = 'A';
+
+    filled['h:-1:2'] = 'A';
+    filled['h:-2:2'] = 'B';
+    filled['h:-2:1'] = 'A';
+
+    filled['h:-1:-1'] = 'A';
+    filled['h:0:-2'] = 'B';
+    filled['h:1:-2'] = 'A';
+
+    return { gridPatch, filled };
+  }
+
+  if (formId === 'swiss-totem') {
+    const gridPatch: Partial<GridState> = {
+      mode: 'swiss',
+      symmetry: 'radial',
+      swissSize: 5,
+      swissDiag: false,
+      depth: 0.30,
+      bevel: 0.78,
+      gap: 0.028
+    };
+    // Floating focal core block
+    filled['s:2:2'] = 'B';
+    // 4 cardinal accent keystones
+    filled['s:2:4'] = 'B';
+    filled['s:4:2'] = 'B';
+    filled['s:2:0'] = 'B';
+    filled['s:0:2'] = 'B';
+    // 8 crisp chamfered Swiss frame blocks around an open architectural ring
+    const frameA: Array<[number, number]> = [
+      [1, 4], [3, 4],
+      [4, 3], [4, 1],
+      [3, 0], [1, 0],
+      [0, 1], [0, 3]
+    ];
+    for (const [ix, iy] of frameA) {
+      filled[`s:${ix}:${iy}`] = 'A';
+    }
+
+    return { gridPatch, filled };
+  }
 
   if (formId === 'venn') {
     const gridPatch: Partial<GridState> = {

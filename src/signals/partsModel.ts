@@ -44,7 +44,163 @@ export function createPartMeshKey(p: ScenePart): string {
   ].join('|');
 }
 
-export function createFormParts(preset: 'torusknot' | 'gyro' | 'orb'): ScenePart[] {
+export type PartsPresetId = 'torusknot' | 'gyro' | 'orb' | 'kinetic-detent' | 'chrono-dial';
+
+export function createFormParts(preset: PartsPresetId): ScenePart[] {
+  if (preset === 'kinetic-detent') {
+    return [
+      {
+        id: 'part-kd-outer',
+        name: 'Outer Kinetic Arc',
+        kind: 'ring',
+        visible: true,
+        group: 'A',
+        radius: 0.92,
+        thickness: 0.052,
+        arcSweep: 0.72,
+        count: 6,
+        qLoops: 3,
+        scale: 1.0,
+        tiltX: 20,
+        tiltY: 0,
+        tiltZ: 0,
+        spinSpeed: -0.62,
+        spinAxis: 'z'
+      },
+      {
+        id: 'part-kd-inner',
+        name: 'Inner Counter Arc',
+        kind: 'ring',
+        visible: true,
+        group: 'B',
+        radius: 0.62,
+        thickness: 0.048,
+        arcSweep: 0.58,
+        count: 6,
+        qLoops: 3,
+        scale: 1.0,
+        tiltX: -32,
+        tiltY: 48,
+        tiltZ: 0,
+        spinSpeed: 0.92,
+        spinAxis: 'z'
+      },
+      {
+        id: 'part-kd-core',
+        name: 'Detent Core',
+        kind: 'sphere',
+        visible: true,
+        group: 'B',
+        radius: 0.27,
+        thickness: 0.04,
+        arcSweep: 1.0,
+        count: 6,
+        qLoops: 3,
+        scale: 1.0,
+        tiltX: 0,
+        tiltY: 0,
+        tiltZ: 0,
+        spinSpeed: 0,
+        spinAxis: 'y'
+      },
+      {
+        id: 'part-kd-nodes',
+        name: 'Cardinal Detents',
+        kind: 'beads',
+        visible: true,
+        group: 'B',
+        radius: 1.12,
+        thickness: 0.056,
+        arcSweep: 1.0,
+        count: 4,
+        qLoops: 3,
+        scale: 1.0,
+        tiltX: 20,
+        tiltY: 0,
+        tiltZ: 0,
+        spinSpeed: 0.38,
+        spinAxis: 'z'
+      }
+    ];
+  }
+
+  if (preset === 'chrono-dial') {
+    return [
+      {
+        id: 'part-cd-bezel',
+        name: 'Outer Bezel Ring',
+        kind: 'ring',
+        visible: true,
+        group: 'A',
+        radius: 0.94,
+        thickness: 0.046,
+        arcSweep: 1.0,
+        count: 12,
+        qLoops: 3,
+        scale: 1.0,
+        tiltX: 16,
+        tiltY: 0,
+        tiltZ: 0,
+        spinSpeed: 0.18,
+        spinAxis: 'z'
+      },
+      {
+        id: 'part-cd-ticks',
+        name: '12 Index Detents',
+        kind: 'beads',
+        visible: true,
+        group: 'A',
+        radius: 0.76,
+        thickness: 0.044,
+        arcSweep: 1.0,
+        count: 12,
+        qLoops: 3,
+        scale: 1.0,
+        tiltX: 16,
+        tiltY: 0,
+        tiltZ: 0,
+        spinSpeed: -0.24,
+        spinAxis: 'z'
+      },
+      {
+        id: 'part-cd-sweep',
+        name: 'Sweeping Indicator',
+        kind: 'ring',
+        visible: true,
+        group: 'B',
+        radius: 0.54,
+        thickness: 0.056,
+        arcSweep: 0.34,
+        count: 6,
+        qLoops: 3,
+        scale: 1.0,
+        tiltX: 16,
+        tiltY: 0,
+        tiltZ: 0,
+        spinSpeed: 1.25,
+        spinAxis: 'z'
+      },
+      {
+        id: 'part-cd-hub',
+        name: 'Center Hub',
+        kind: 'sphere',
+        visible: true,
+        group: 'B',
+        radius: 0.22,
+        thickness: 0.04,
+        arcSweep: 1.0,
+        count: 6,
+        qLoops: 3,
+        scale: 1.0,
+        tiltX: 0,
+        tiltY: 0,
+        tiltZ: 0,
+        spinSpeed: 0,
+        spinAxis: 'y'
+      }
+    ];
+  }
+
   if (preset === 'gyro') {
     return [
       {
