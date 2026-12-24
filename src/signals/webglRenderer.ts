@@ -1,6 +1,7 @@
 import type {
   AgentState,
   BaseOperator,
+  CharmSelection,
   FinishSpec,
   MotionState,
   PaletteSpec,
@@ -17,10 +18,12 @@ import {
   extrudePolygons,
   type MeshData
 } from './meshExtruder';
+import { buildCharmMeshes, CHARM_ORDER, type CharmShapeId } from './charmMeshes';
 import { createPartMeshKey, type ScenePart } from './partsModel';
 
 export interface RenderSceneInput {
   formId: SculptFormId;
+  charmMode?: CharmSelection;
   finish: FinishSpec;
   palette: PaletteSpec;
   motion: MotionState;
@@ -39,7 +42,10 @@ const BASE_IDX: Record<BaseOperator, number> = {
   wire: 2,
   aura: 3,
   grain: 4,
-  mist: 5
+  mist: 5,
+  iridescent: 6,
+  glass: 7,
+  clay: 8
 };
 
 const SCREEN_IDX: Record<ScreenOperator, number> = {
@@ -84,6 +90,7 @@ uniform float uScalePulse;
 
 out vec3 vViewPos;
 out vec3 vViewNorm;
+out vec3 vLocalPos;
 out float vPhase;
 out float vLinearDepth;
 
@@ -111,6 +118,7 @@ void main() {
 
   vViewPos = viewPos.xyz;
   vViewNorm = normalize(uNormalMat * n);
+  vLocalPos = aPos;
   vPhase = aPhase;
   vLinearDepth = -viewPos.z;
 
@@ -123,6 +131,7 @@ precision highp float;
 
 in vec3 vViewPos;
 in vec3 vViewNorm;
+in vec3 vLocalPos;
 in float vPhase;
 in float vLinearDepth;
 
@@ -149,6 +158,25 @@ float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
+}
+
+float valueNoise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash12(i);
+  float b = hash12(i + vec2(1.0, 0.0));
+  float c = hash12(i + vec2(0.0, 1.0));
+  float d = hash12(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float clayMottle(vec3 lp) {
+  vec2 p = lp.xy * 4.2 + vec2(lp.z * 3.1, -lp.z * 2.4);
+  float n1 = valueNoise2(p);
+  float n2 = valueNoise2(p * 2.35 + vec2(5.2, 1.3));
+  float n3 = valueNoise2(p * 5.6 + vec2(1.7, 9.2));
+  return n1 * 0.54 + n2 * 0.30 + n3 * 0.16;
 }
 
 void main() {
@@ -211,7 +239,7 @@ void main() {
     col = mix(gLo, gHi, smoothT);
     col = mix(col, uC1, fres * 0.20 + spec * 0.24);
     col += uC2 * sheen * (uGroup == 1 ? 0.55 : 0.2);
-  } else {
+  } else if (uBase == 5) {
     // Depth Mist: architectural fog fading recessed planes into deep c3 mist
     float nearLit = smoothstep(0.08, 0.95, tone);
     vec3 nearCol = mix(gMid, gHi, nearLit);
@@ -220,6 +248,74 @@ void main() {
     col = mix(nearCol, fogCol, fogAmt * 0.78);
     col = mix(col, (uGroup == 1 ? uC2 : uC1), fres * 0.30);
     col += mix(uC2, uC1, 0.4) * sheen * 0.42;
+  } else if (uBase == 6) {
+    // Iridescent Cel: silver-tinted beveled rim + pearlescent diagonal two-tone inner face
+    float diagT = clamp(0.46 + (vLocalPos.x * 0.44 - vLocalPos.y * 0.46) + (N.x * 0.22 - N.y * 0.16), 0.0, 1.0);
+    if (uGroup == 0) {
+      // Sculpted translucent silver-tinted bevel rim with crisp stepped highlight bands
+      vec3 rimLight = mix(uC1, vec3(0.96, 0.96, 0.99), 0.48);
+      vec3 rimMid = mix(uC1, uC2, 0.24);
+      vec3 rimShade = mix(mix(uC1, uC2, 0.35), uC3, 0.28);
+      if (tone > 0.68) col = rimLight;
+      else if (tone > 0.38) col = rimMid;
+      else col = rimShade;
+      // Crisp cel bevel specular flash
+      float rimFlash = smoothstep(0.42, 0.52, spec + fres * 0.38);
+      col = mix(col, vec3(1.0), rimFlash * 0.52);
+    } else {
+      // Smooth pearlescent face gradient (c1 -> cool lilac/sky -> c2)
+      vec3 pearlMid = mix(uC1, uC2, 0.46) + vec3(0.03, 0.01, 0.06);
+      vec3 faceCol = (diagT < 0.5)
+        ? mix(uC1, pearlMid, diagT * 2.0)
+        : mix(pearlMid, uC2, (diagT - 0.5) * 2.0);
+      // Subtle translucent bevel glow at edges
+      col = mix(faceCol, mix(uC1, vec3(1.0), 0.65), fres * 0.34);
+      if (spec > 0.52) col = mix(col, vec3(1.0), 0.35);
+    }
+    col = mix(col, vec3(1.0), sheen * 0.28);
+  } else if (uBase == 7) {
+    // Glossy Glass Cel: pale ice-acrylic body + crisp diagonal reflection streaks + bright rim
+    vec3 glassCore = mix(uC1, vec3(0.98, 0.99, 1.0), 0.42);
+    vec3 glassTint = mix(uC1, uC2, (uGroup == 0) ? 0.42 : 0.28);
+    vec3 glassDeep = mix(uC2, uC3, 0.32);
+    // Crisp stepped glass refraction gradient
+    col = mix(glassCore, glassTint, clamp(0.28 + fres * 0.65 + (1.0 - tone) * 0.32, 0.0, 1.0));
+    if (tone < 0.30 && uGroup == 0) {
+      col = mix(col, glassDeep, 0.36);
+    }
+    // Two razor-crisp cel-shaded diagonal glossy specular bands!
+    float diagCoord = vLocalPos.x * 0.72 + vLocalPos.y * 0.68 + N.x * 0.34 - N.y * 0.26;
+    float streakWide = smoothstep(0.08, 0.11, diagCoord) * (1.0 - smoothstep(0.32, 0.35, diagCoord));
+    float streakThin = smoothstep(-0.24, -0.21, diagCoord) * (1.0 - smoothstep(-0.14, -0.11, diagCoord));
+    float glossMask = max(streakWide * 0.72, streakThin * 0.55);
+    col = mix(col, vec3(1.0), glossMask);
+    // Bright white glass rim highlight
+    float rimGlint = smoothstep(0.54, 0.66, fres + spec * 0.45);
+    col = mix(col, vec3(1.0), rimGlint * 0.58);
+    col = mix(col, vec3(1.0), sheen * 0.32);
+  } else {
+    // Mottled Clay Cel (uBase == 8): tactile organic speckled terracotta/sage cel bands + crisp rim kiss
+    float m = clayMottle(vLocalPos);
+    float pit = smoothstep(0.56, 0.76, m);
+    float speck = smoothstep(0.76, 0.88, valueNoise2(vLocalPos.xy * 11.5 + vec2(vLocalPos.z * 7.0)));
+    float celTone = clamp(tone + (m - 0.5) * (0.34 + uGrain * 0.28), 0.0, 1.0);
+    vec3 clayHi = (uGroup == 0) ? mix(uC1, vec3(0.98, 0.97, 0.95), 0.18) : mix(uC1, uC2, 0.38);
+    vec3 clayMid = (uGroup == 0) ? mix(uC1, uC2, 0.52) : uC2;
+    vec3 clayLo = mix(uC2, uC3, 0.44);
+    if (celTone > 0.64) {
+      col = clayHi;
+    } else if (celTone > 0.34) {
+      col = clayMid;
+    } else {
+      col = clayLo;
+    }
+    // Organic mottled crater variation + mineral flecks
+    col = mix(col, mix(clayLo, uC3, 0.18), pit * 0.28);
+    col = mix(col, mix(uC1, vec3(1.0), 0.45), speck * 0.32);
+    // Crisp bright edge highlight along bevel shoulder
+    float rimKiss = smoothstep(0.58, 0.68, fres * 0.8 + spec * 0.55);
+    col = mix(col, mix(uC1, vec3(1.0), 0.65), rimKiss * 0.48);
+    col = mix(col, uC1, sheen * 0.30);
   }
 
   // Tactile hover/selection rim glow for direct canvas picking
@@ -574,22 +670,23 @@ void main() {
   }
 
   // Crisp Sobel normal + depth + silhouette contour edge compositing per Base operator
-  float edgeThick = (uBase == 1) ? 1.55 : (uBase == 2) ? 1.35 : 1.08;
+  // Hue-matched deep tinted ink (e.g. deep plum, teal, forest, espresso instead of muddy black)
+  vec3 tintedInk = mix(uC3, uC2 * 0.34, 0.22);
+  float edgeThick = (uBase == 1) ? 1.55 : (uBase >= 6) ? 1.38 : (uBase == 2) ? 1.35 : 1.08;
   float edgeVal = computeEdge(vUv, pxStep * uDpr, edgeThick);
 
   if (uBase == 0) {
-    // Editorial ink linework
-    finalRgb = mix(finalRgb, uC3, edgeVal * (0.30 + 0.65 * uEdge) * step(0.05, baseA));
+    // Editorial tinted ink linework
+    finalRgb = mix(finalRgb, tintedInk, edgeVal * (0.30 + 0.65 * uEdge) * step(0.05, baseA));
     if (baseA < 0.05 && edgeVal > 0.25) {
-      finalRgb = uC3;
+      finalRgb = tintedInk;
       finalA = max(finalA, edgeVal * 0.62 * uEdge);
     }
   } else if (uBase == 1) {
     // Poster 2T bold ink cutout border
     float inkMask = smoothstep(0.28, 0.72, edgeVal) * clamp(0.45 + 0.75 * uEdge, 0.0, 1.0);
     if (inkMask > 0.01) {
-      vec3 inkCol = uC3;
-      finalRgb = (baseA > 0.2) ? mix(finalRgb, inkCol, inkMask) : inkCol;
+      finalRgb = (baseA > 0.2) ? mix(finalRgb, tintedInk, inkMask) : tintedInk;
       finalA = max(finalA, inkMask);
     }
   } else if (uBase == 2) {
@@ -618,10 +715,20 @@ void main() {
     }
   } else if (uBase == 4) {
     // Silk Grain refined thin edge kiss
-    finalRgb = mix(finalRgb, uC3, edgeVal * 0.38 * uEdge * step(0.1, baseA));
+    finalRgb = mix(finalRgb, tintedInk, edgeVal * 0.38 * uEdge * step(0.1, baseA));
   } else if (uBase == 5) {
     // Depth Mist delicate rim edge
     finalRgb = mix(finalRgb, mix(uC1, uC2, 0.35), edgeVal * 0.34 * uEdge * step(0.1, baseA));
+  } else if (uBase >= 6) {
+    // Iridescent / Glossy Glass / Mottled Clay: crisp hue-matched cel ink contour + bevel linework
+    float celInk = smoothstep(0.22, 0.66, edgeVal) * clamp(0.40 + 0.68 * uEdge, 0.0, 1.0);
+    if (celInk > 0.01) {
+      // Slightly softer inner bevel ink vs bold outer silhouette ink
+      float innerWeight = (baseA > 0.25) ? 0.78 : 1.0;
+      float mInk = celInk * innerWeight;
+      finalRgb = (baseA > 0.20) ? mix(finalRgb, tintedInk, mInk) : tintedInk;
+      finalA = max(finalA, celInk);
+    }
   }
 
   // Post Operator Pass (6 distinct treatments)
@@ -965,9 +1072,11 @@ export class DetentWebGLRenderer {
   private readonly ringInnerMesh: GpuMesh;
   private readonly sphereMesh: GpuMesh;
   private readonly beadsMesh: GpuMesh;
+  private readonly charmMeshes = new Map<CharmShapeId, { rim: GpuMesh; face: GpuMesh }>();
   private groupAMesh: GpuMesh | null = null;
   private groupBMesh: GpuMesh | null = null;
   private partMeshCache = new Map<string, { key: string; mesh: GpuMesh }>();
+  private cyclePhase = 0;
 
   // Camera orbit + inertia + screen-space pan + exponential zoom [1.4, 26.0]
   private camYaw = 0;
@@ -1112,6 +1221,15 @@ export class DetentWebGLRenderer {
     this.ringInnerMesh = uploadMesh(gl, buildRingMesh(0.62, 0.036));
     this.sphereMesh = uploadMesh(gl, buildSphereMesh(0.36));
     this.beadsMesh = uploadMesh(gl, buildBeadsMesh(6, 0.80, 0.068));
+
+    // Upload all 5 Beveled Charm dual-group meshes (Hex, Clover, Pentagon, Pick, Coin)
+    for (const cid of CHARM_ORDER) {
+      const built = buildCharmMeshes(cid);
+      this.charmMeshes.set(cid, {
+        rim: uploadMesh(gl, built.rim),
+        face: uploadMesh(gl, built.face)
+      });
+    }
 
     // Attach pointer, multi-touch & wheel camera controls
     this.canvas.style.touchAction = 'none';
@@ -1689,6 +1807,11 @@ export class DetentWebGLRenderer {
     deleteMesh(gl, this.ringInnerMesh);
     deleteMesh(gl, this.sphereMesh);
     deleteMesh(gl, this.beadsMesh);
+    for (const cm of this.charmMeshes.values()) {
+      deleteMesh(gl, cm.rim);
+      deleteMesh(gl, cm.face);
+    }
+    this.charmMeshes.clear();
     deleteMesh(gl, this.groupAMesh);
     deleteMesh(gl, this.groupBMesh);
     for (const entry of this.partMeshCache.values()) {
@@ -1796,16 +1919,45 @@ export class DetentWebGLRenderer {
     if (!paused) {
       this.simTime += dt;
       this.spinPhase += dt * (0.28 + motion.speed * 1.45) * this.blendSpeed;
+      this.cyclePhase += dt * (0.42 + motion.speed * 0.82) * this.blendSpeed;
     }
 
     // Motion behavior kinematics
     let modelYaw = 0;
     let modelPitch = (motion.tilt * Math.PI) / 180;
+    let modelRoll = 0;
     let waveAmp = this.blendWave;
     let twistAmp = 0;
     let scalePulse = 1 + this.blendBreath * Math.sin(this.simTime * 2.4) + successPulse;
+    let activeCharmIdx = 0;
 
-    if (motion.behavior === 'spin') {
+    if (motion.behavior === 'cycle') {
+      // Rhythmic collectible beat: poise/sway -> snappy 180-deg edge-on flip -> elastic pop into next charm!
+      const beatRaw = this.cyclePhase;
+      const beatIdx = Math.floor(beatRaw);
+      const frac = beatRaw - beatIdx;
+      const swapPoint = 0.86;
+      activeCharmIdx = (frac >= swapPoint ? beatIdx + 1 : beatIdx) % CHARM_ORDER.length;
+
+      if (frac < 0.72) {
+        // Gentle floating showcase poise with lively subtle tilt wobble
+        const tNorm = frac / 0.72;
+        modelYaw = Math.sin(tNorm * Math.PI * 2) * 0.24 - 0.16;
+        modelRoll = Math.sin(tNorm * Math.PI) * 0.08;
+        // Landing elastic settle pop at start of each beat
+        const land = Math.exp(-frac * 11.0);
+        scalePulse += Math.sin(frac * 28.0) * land * 0.095;
+      } else {
+        // Snappy flip around Y across edge-on midpoint (0.86)
+        const u = (frac - 0.72) / 0.28;
+        const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+        const flipAng = ease * Math.PI;
+        // Flip past 90 deg swaps to next shape while facing forward cleanly
+        modelYaw = (frac >= swapPoint ? flipAng - Math.PI : flipAng) - 0.16;
+        // Subtle squash right at edge-on turn for tactile cartoon energy
+        scalePulse *= 1.0 - Math.sin(u * Math.PI) * 0.11;
+      }
+    } else if (motion.behavior === 'spin') {
       modelYaw = this.spinPhase;
     } else if (motion.behavior === 'breathe') {
       modelYaw = Math.sin(this.spinPhase * 0.72) * 0.48;
@@ -1839,7 +1991,10 @@ export class DetentWebGLRenderer {
       mat4Multiply(mat4RotateX(this.camPitch), mat4RotateY(this.camYaw))
     );
 
-    const baseRot = mat4Multiply(mat4RotateY(modelYaw), mat4RotateX(modelPitch));
+    const baseRot = mat4Multiply(
+      mat4RotateZ(modelRoll),
+      mat4Multiply(mat4RotateY(modelYaw), mat4RotateX(modelPitch))
+    );
 
     const c1 = hexToRgb01(palette.c1);
     const c2 = hexToRgb01(palette.c2);
@@ -1928,6 +2083,21 @@ export class DetentWebGLRenderer {
         const hl = this.scene.enablePicking ? (isSel ? 0.95 : isHov ? 0.52 : 0) : 0;
         drawMesh(entry.mesh, model, part.group === 'A' ? 0 : 1, hl);
       }
+    } else if (formId === 'charms') {
+      const mode = this.scene.charmMode || 'cycle';
+      const chosenCharm: CharmShapeId =
+        mode === 'cycle'
+          ? CHARM_ORDER[
+              motion.behavior === 'cycle'
+                ? activeCharmIdx
+                : Math.floor(this.cyclePhase) % CHARM_ORDER.length
+            ]
+          : mode;
+      const cm = this.charmMeshes.get(chosenCharm);
+      if (cm) {
+        drawMesh(cm.rim, baseRot, 0);
+        drawMesh(cm.face, baseRot, 1);
+      }
     } else if (formId === 'torusknot') {
       drawMesh(this.knotMesh, baseRot, 0);
       const haloRing = mat4Multiply(
@@ -1959,7 +2129,7 @@ export class DetentWebGLRenderer {
       drawMesh(this.ringInnerMesh, mat4Multiply(ringM, mat4Scale(1.24, 1.24, 1.24)), 1);
       drawMesh(this.beadsMesh, orbitM, 1);
     } else {
-      // Grid & SVG extruded forms: 'venn', 'iris', 'prism', 'custom-grid', 'custom-svg'
+      // Grid & SVG extruded forms: 'iris', 'prism', 'custom-grid', 'custom-svg'
       drawMesh(this.groupAMesh, baseRot, 0);
       drawMesh(this.groupBMesh, baseRot, 1);
     }

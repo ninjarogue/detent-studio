@@ -409,6 +409,100 @@ body.studio-light #kit-stage[data-base="mist"] {
   --dt-screen-opacity: 0.16;
 }
 
+/* 7. IRIDESCENT (Iridescent Cel) — Pearlescent two-tone bevel + hue-matched deep ink rim */
+#kit-stage[data-base="iridescent"] {
+  --dt-surface: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--g-c1) 86%, #ffffff 14%) 0%,
+    color-mix(in srgb, var(--g-c1) 58%, var(--g-c2) 42%) 58%,
+    color-mix(in srgb, var(--g-c2) 78%, var(--g-c1) 22%) 100%
+  );
+  --dt-surface-2: color-mix(in srgb, var(--g-c1) 80%, #ffffff 20%);
+  --dt-ink: var(--g-c3);
+  --dt-subink: color-mix(in srgb, var(--g-c3) 72%, transparent);
+  --dt-border-col: color-mix(in srgb, var(--g-c3) 86%, var(--g-c2) 14%);
+  --dt-shadow:
+    0 calc(var(--g-depth) * 0.85) 0 color-mix(in srgb, var(--g-c3) 84%, var(--g-c2) 16%),
+    inset 0 2px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -3px 0 color-mix(in srgb, var(--g-c2) 34%, transparent);
+  --dt-btn-bg: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--g-c1) 42%, var(--g-c2) 58%),
+    color-mix(in srgb, var(--g-c2) 86%, var(--g-c1) 14%)
+  );
+  --dt-btn-ink: var(--g-on-c2, var(--g-c3));
+  --dt-btn-border: var(--g-c3);
+  --dt-btn-shadow:
+    var(--g-depth) var(--g-depth) 0 var(--g-c3),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
+  --dt-btn-active-transform: translate(var(--g-depth), var(--g-depth));
+  --dt-btn-active-shadow: 0 0 0 var(--g-c3);
+  --dt-track-bg: color-mix(in srgb, var(--g-c1) 76%, var(--g-c3) 24%);
+  --dt-thumb-bg: #ffffff;
+  --dt-screen-opacity: 0.22;
+  --dt-screen-blend: multiply;
+}
+
+/* 8. GLASS (Glossy Glass Cel) — Translucent cel ice acrylic + diagonal specular sheen + ink border */
+#kit-stage[data-base="glass"] {
+  --dt-surface: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    color-mix(in srgb, var(--g-c1) 82%, #ffffff 18%) 34%,
+    rgba(255, 255, 255, 0.96) 46%,
+    color-mix(in srgb, var(--g-c1) 66%, var(--g-c2) 34%) 54%,
+    color-mix(in srgb, var(--g-c1) 86%, var(--g-c2) 14%) 100%
+  );
+  --dt-surface-2: rgba(255, 255, 255, 0.78);
+  --dt-ink: var(--g-c3);
+  --dt-subink: color-mix(in srgb, var(--g-c3) 68%, transparent);
+  --dt-border-col: color-mix(in srgb, var(--g-c3) 82%, var(--g-c2) 18%);
+  --dt-shadow:
+    0 18px 40px -20px color-mix(in srgb, var(--g-c3) 36%, transparent),
+    0 calc(var(--g-depth) * 0.6) 0 color-mix(in srgb, var(--g-c2) 55%, var(--g-c3) 45%),
+    inset 0 2px 0 rgba(255, 255, 255, 0.95);
+  --dt-btn-bg: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--g-c1) 60%, #ffffff 40%) 0%,
+    color-mix(in srgb, var(--g-c2) 72%, var(--g-c1) 28%) 100%
+  );
+  --dt-btn-ink: var(--g-c3);
+  --dt-btn-border: var(--g-c3);
+  --dt-btn-shadow:
+    0 var(--g-depth) 0 var(--g-c3),
+    inset 0 2px 0 rgba(255, 255, 255, 0.82);
+  --dt-btn-active-transform: translateY(var(--g-depth));
+  --dt-btn-active-shadow: 0 0 0 var(--g-c3);
+  --dt-track-bg: color-mix(in srgb, var(--g-c1) 84%, var(--g-c2) 16%);
+  --dt-thumb-bg: #ffffff;
+  --dt-screen-opacity: 0.18;
+  --dt-screen-blend: multiply;
+}
+
+/* 9. CLAY (Mottled Clay Cel) — Warm organic matte ceramic + crisp ink outline + rim highlight */
+#kit-stage[data-base="clay"] {
+  --dt-surface: color-mix(in srgb, var(--g-c1) 76%, var(--g-c2) 24%);
+  --dt-surface-2: color-mix(in srgb, var(--g-c1) 88%, var(--g-c2) 12%);
+  --dt-ink: var(--g-c3);
+  --dt-subink: color-mix(in srgb, var(--g-c3) 72%, transparent);
+  --dt-border-col: var(--g-c3);
+  --dt-shadow:
+    var(--g-depth) var(--g-depth) 0 var(--g-c3),
+    inset 0 2px 0 color-mix(in srgb, #ffffff 55%, var(--g-c1) 45%);
+  --dt-btn-bg: var(--g-c2);
+  --dt-btn-ink: var(--g-on-c2, var(--g-c3));
+  --dt-btn-border: var(--g-c3);
+  --dt-btn-shadow:
+    var(--g-depth) var(--g-depth) 0 var(--g-c3),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.35);
+  --dt-btn-active-transform: translate(var(--g-depth), var(--g-depth));
+  --dt-btn-active-shadow: 0 0 0 var(--g-c3);
+  --dt-track-bg: color-mix(in srgb, var(--g-c1) 62%, var(--g-c3) 38%);
+  --dt-thumb-bg: var(--g-c1);
+  --dt-screen-opacity: 0.28;
+  --dt-screen-blend: multiply;
+}
+
 #kit-stage[data-base="mist"] .dt-surface,
 #kit-stage[data-base="mist"] .dt-btn,
 #kit-stage[data-base="mist"] .dt-toggle {

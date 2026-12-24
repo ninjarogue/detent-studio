@@ -10,9 +10,9 @@ import { UiKitStage, type KitViewportTransform } from './kit/UiKitStage';
 import {
   generateGridCells,
   getGroupPolygons,
-  getPresetGridFill,
   polygonsToGlyphPaths
 } from './signals/gridEngine';
+import { CHARM_META, charmToGlyphPaths } from './signals/charmMeshes';
 import { isPartsForm, partsToGlyphPaths } from './signals/partsModel';
 import { DetentWebGLRenderer } from './signals/webglRenderer';
 import { HeroPickerLab } from './lab/HeroPickerLab';
@@ -21,7 +21,7 @@ import type { SculptFormId } from './core/types';
 const DEFAULT_KIT_VIEW: KitViewportTransform = { scale: 1.08, x: 0, y: 0 };
 
 const FORM_DISPLAY_NAMES: Record<SculptFormId, string> = {
-  venn: 'Venn Crescents',
+  charms: 'Beveled Charms',
   iris: 'Aperture Iris',
   prism: 'Faceted Prism',
   torusknot: 'Sculpted Knot',
@@ -37,8 +37,8 @@ const DetentShell: React.FC = () => {
     studio,
     panelOpen,
     formId,
+    charmMode,
     grid,
-    setGrid,
     customSvgPolygons,
     finish,
     palette,
@@ -75,26 +75,6 @@ const DetentShell: React.FC = () => {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-
-  // Hydrate initial iconic Venn Crescents preset so Signals Studio opens populated
-  const didHydrateRef = useRef(false);
-  useEffect(() => {
-    if (didHydrateRef.current) return;
-    didHydrateRef.current = true;
-    if (
-      formId === 'venn' &&
-      Object.keys(grid.filled).length === 0 &&
-      grid.arcStrokes.length === 0
-    ) {
-      const preset = getPresetGridFill('venn');
-      setGrid((prev) => ({
-        ...prev,
-        ...preset.gridPatch,
-        filled: preset.filled,
-        arcStrokes: []
-      }));
-    }
-  }, [formId, grid.filled, grid.arcStrokes.length, setGrid]);
 
   // Memoize 2D Grid arrangement & group A/B polygons
   const builtGrid = useMemo(() => generateGridCells(grid), [grid]);
@@ -143,6 +123,7 @@ const DetentShell: React.FC = () => {
       });
       renderer.setScene({
         formId,
+        charmMode,
         finish,
         palette,
         motion,
@@ -191,6 +172,7 @@ const DetentShell: React.FC = () => {
     if (!r || studio !== 'signals') return;
     r.setScene({
       formId,
+      charmMode,
       finish,
       palette,
       motion,
@@ -205,6 +187,7 @@ const DetentShell: React.FC = () => {
   }, [
     studio,
     formId,
+    charmMode,
     finish,
     palette,
     motion,
@@ -316,20 +299,36 @@ const DetentShell: React.FC = () => {
     }
   }, []);
 
-  // The Magic Bridge: carry active custom Signal (Grid, SVG, or Edited 3D Parts!) straight into UI Kit!
+  // The Magic Bridge: carry active custom Signal (Charms, Grid, SVG, or Edited 3D Parts!) straight into UI Kit!
   const handleWearInKit = useCallback(() => {
+    const charmGlyph =
+      formId === 'charms'
+        ? charmToGlyphPaths(charmMode === 'cycle' ? 'hex' : charmMode)
+        : null;
     const synthParts = partsActive ? partsToGlyphPaths(parts) : null;
-    const glyphPathsA = synthParts ? synthParts.a : polygonsToGlyphPaths(polysA);
-    const glyphPathsB = synthParts ? synthParts.b : polygonsToGlyphPaths(polysB);
+    const glyphPathsA = charmGlyph
+      ? charmGlyph.a
+      : synthParts
+        ? synthParts.a
+        : polygonsToGlyphPaths(polysA);
+    const glyphPathsB = charmGlyph
+      ? charmGlyph.b
+      : synthParts
+        ? synthParts.b
+        : polygonsToGlyphPaths(polysB);
     const previewDataUrl = rendererRef.current?.capturePng() || undefined;
 
     const baseName = FORM_DISPLAY_NAMES[formId] || 'Custom Signal';
     const signalName =
-      formId === 'custom-grid'
-        ? `${grid.mode.toUpperCase()} Sculpt`
-        : formId === 'custom-svg'
-          ? 'SVG Signal'
-          : baseName;
+      formId === 'charms'
+        ? charmMode === 'cycle'
+          ? 'Beveled Charms'
+          : CHARM_META[charmMode].name
+        : formId === 'custom-grid'
+          ? `${grid.mode.toUpperCase()} Sculpt`
+          : formId === 'custom-svg'
+            ? 'SVG Signal'
+            : baseName;
 
     commitSignalToKit(
       {
@@ -344,7 +343,7 @@ const DetentShell: React.FC = () => {
       },
       true
     );
-  }, [partsActive, parts, formId, polysA, polysB, grid.mode, motion.behavior, commitSignalToKit]);
+  }, [partsActive, parts, formId, charmMode, polysA, polysB, grid.mode, motion.behavior, commitSignalToKit]);
 
   const activeZoomPct =
     studio === 'signals'

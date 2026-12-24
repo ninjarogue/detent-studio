@@ -41,6 +41,22 @@ body.studio-light {
   --st-shadow: 0 20px 48px -18px rgba(15, 23, 42, 0.15), 0 1px 0 inset rgba(255, 255, 255, 0.94);
 }
 
+body.studio-tinted {
+  --st-bg: var(--st-tint-bg, #e8e4f8);
+  --st-bg-grad: radial-gradient(
+    circle at 56% 46%,
+    color-mix(in srgb, var(--st-tint-bg, #e8e4f8) 54%, #ffffff 46%) 0%,
+    var(--st-tint-bg, #e8e4f8) 64%,
+    color-mix(in srgb, var(--st-tint-bg, #e8e4f8) 84%, var(--st-tint-accent, #df85c4) 16%) 100%
+  );
+  --st-glass: rgba(255, 255, 255, 0.76);
+  --st-rim: color-mix(in srgb, var(--st-tint-ink, #342254) 12%, transparent);
+  --st-rim-bright: color-mix(in srgb, var(--st-tint-ink, #342254) 24%, transparent);
+  --st-ink: var(--st-tint-ink, #1f1735);
+  --st-accent: var(--st-tint-ink, #1f1735);
+  --st-accent-ink: #ffffff;
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
@@ -59,10 +75,14 @@ html, body, #root {
   user-select: none;
 }
 
+.stage-root,
+.stage-bg {
+  background: var(--st-bg-grad);
+}
+
 .stage-root {
   position: fixed;
   inset: 0;
-  background: var(--st-bg-grad);
 }
 
 .stage-dots {

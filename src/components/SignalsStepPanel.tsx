@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { ArrowRight, Check, Copy, Download, Sparkles, Undo2, X, Video, Wand2 } from 'lucide-react';
 import { useDetent } from '../core/store';
-import { computeRuntimeBudget } from '../core/finishes';
+import { CURATED_FINISHES, computeRuntimeBudget } from '../core/finishes';
+import { CURATED_PALETTES } from '../core/palettes';
 import { FinishPanel } from './FinishPanel';
 import { OpticSlider } from './OpticSlider';
 import { Grid2DCanvas } from './Grid2DCanvas';
@@ -19,6 +20,7 @@ import {
 } from '../export/exporters';
 import type {
   AgentState,
+  CharmSelection,
   GridMode,
   GridState,
   MotionBehavior,
@@ -27,7 +29,7 @@ import type {
 } from '../core/types';
 
 const SCULPT_FORMS: Array<{ id: SculptFormId; name: string; tag: string; desc: string }> = [
-  { id: 'venn',      name: 'Venn Crescents', tag: 'Grid',  desc: 'Dual-grid interlocking rings' },
+  { id: 'charms',    name: 'Beveled Charms', tag: 'Charm', desc: '5 chamfered cel-shaded shapes' },
   { id: 'iris',      name: 'Aperture Iris',  tag: 'Grid',  desc: '12-spoke kinetic shutter' },
   { id: 'prism',     name: 'Faceted Prism',  tag: 'Grid',  desc: 'Isometric crystal cluster' },
   { id: 'torusknot', name: 'Sculpted Knot',  tag: '3D',    desc: 'Woven knot + editable rings' },
@@ -35,7 +37,25 @@ const SCULPT_FORMS: Array<{ id: SculptFormId; name: string; tag: string; desc: s
   { id: 'orb',       name: 'Orbital Core',   tag: '3D',    desc: 'Core sphere + satellite nodes' }
 ];
 
+const CHARM_CHOICES: Array<{ id: CharmSelection; label: string }> = [
+  { id: 'cycle',    label: 'Cycle All 5' },
+  { id: 'hex',      label: 'Hex' },
+  { id: 'clover',   label: 'Clover' },
+  { id: 'pentagon', label: 'Penta' },
+  { id: 'pick',     label: 'Pick' },
+  { id: 'coin',     label: 'Coin' }
+];
+
+const CHARM_LOOKS: Array<{ name: string; finishId: string; paletteId: string; dot: string }> = [
+  { name: 'Lavender',   finishId: 'iridescent-cel',   paletteId: 'lavender',   dot: '#df85c4' },
+  { name: 'Ice Glass',  finishId: 'glossy-glass',     paletteId: 'ice-glass',  dot: '#89c9e8' },
+  { name: 'Sage Clay',  finishId: 'mottled-clay',     paletteId: 'sage-clay',  dot: '#6b9470' },
+  { name: 'Terracotta', finishId: 'mottled-clay',     paletteId: 'terracotta', dot: '#de8363' },
+  { name: 'Warm Cream', finishId: 'editorial-vector', paletteId: 'cream-ink',  dot: '#9a9183' }
+];
+
 const BEHAVIORS: Array<{ id: MotionBehavior; name: string }> = [
+  { id: 'cycle',   name: 'Cycle' },
   { id: 'spin',    name: 'Spin' },
   { id: 'breathe', name: 'Breathe' },
   { id: 'cascade', name: 'Cascade' },
@@ -84,11 +104,15 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
     setSignalsStep,
     formId,
     setFormId,
+    charmMode,
+    setCharmMode,
     grid,
     setGrid,
     setCustomSvgPolygons,
     finish,
+    setFinish,
     palette,
+    setPalette,
     feel,
     motion,
     setMotion,
@@ -116,7 +140,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
 
   const handleSelectForm = (id: SculptFormId) => {
     setFormId(id);
-    if (id === 'venn' || id === 'iris' || id === 'prism') {
+    if (id === 'iris' || id === 'prism') {
       const preset = getPresetGridFill(id);
       setGrid((prevGrid) => ({
         ...prevGrid,
@@ -207,7 +231,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
       }`}
     >
       <div className="overflow-y-auto hud-scroll space-y-3 pr-0.5 flex-1">
-        {/* STEP 1: SHAPE (3D Forms | 2D Grid & Arc Pen | AI/SVG) */}
+        {/* STEP 1: SHAPE (Beveled Charms | 3D Forms | 2D Grid | AI/SVG) */}
         {signalsStep === 'shape' && (
           <div className="space-y-2.5">
             <div>
@@ -231,8 +255,8 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                   data-stab={id}
                   onClick={() => {
                     setShapeTab(id);
-                    if (id === 'grid' && !['venn', 'iris', 'prism', 'custom-grid'].includes(formId)) {
-                      handleSelectForm('venn');
+                    if (id === 'grid' && !['iris', 'prism', 'custom-grid'].includes(formId)) {
+                      handleSelectForm('iris');
                     }
                   }}
                   className="tactile h-7 rounded-lg text-xs font-medium cursor-pointer"
@@ -270,14 +294,77 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                           </span>
                         </div>
                         <div className="text-[10px] mt-0.5 flex items-center justify-between" style={{ color: 'var(--st-muted)' }}>
-                          <span>{f.tag === '3D' ? '3D Parts' : '2D Grid'}</span>
+                          <span>
+                            {f.tag === '3D' ? '3D Parts' : f.tag === 'Charm' ? '5 Charms' : '2D Grid'}
+                          </span>
                         </div>
                       </button>
                     );
                   })}
                 </div>
 
-                {isPartsForm(formId) ? (
+                {formId === 'charms' ? (
+                  <div className="space-y-2.5 pt-2 border-t" style={{ borderColor: 'var(--st-rim)' }}>
+                    <div className="space-y-1">
+                      <span className="text-[11px] font-medium block" style={{ color: 'var(--st-muted)' }}>
+                        Charm Silhouette
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {CHARM_CHOICES.map((ch) => {
+                          const on = charmMode === ch.id;
+                          return (
+                            <button
+                              key={ch.id}
+                              type="button"
+                              data-charm={ch.id}
+                              onClick={() => setCharmMode(ch.id)}
+                              className="tactile h-7 px-1.5 rounded-lg text-[11px] font-medium cursor-pointer truncate"
+                              style={{
+                                background: on ? 'var(--st-accent)' : 'var(--st-subtle)',
+                                color: on ? 'var(--st-accent-ink)' : 'var(--st-muted)'
+                              }}
+                            >
+                              {ch.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-[11px] font-medium block" style={{ color: 'var(--st-muted)' }}>
+                        Cel Material Looks
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {CHARM_LOOKS.map((lk) => {
+                          const on = palette.id === lk.paletteId && finish.id === lk.finishId;
+                          return (
+                            <button
+                              key={lk.name}
+                              type="button"
+                              data-charm-look={lk.paletteId}
+                              onClick={() => {
+                                const f = CURATED_FINISHES.find((x) => x.id === lk.finishId);
+                                const p = CURATED_PALETTES.find((x) => x.id === lk.paletteId);
+                                if (f) setFinish(f);
+                                if (p) setPalette(p);
+                              }}
+                              className="tactile h-6 px-2 rounded-full text-[10.5px] font-medium cursor-pointer flex items-center gap-1.5"
+                              style={{
+                                background: on ? 'var(--st-subtle-hover)' : 'var(--st-subtle)',
+                                border: on ? '1px solid var(--st-rim-bright)' : '1px solid transparent',
+                                color: 'var(--st-ink)'
+                              }}
+                            >
+                              <span className="w-2 h-2 rounded-full shrink-0" style={{ background: lk.dot }} />
+                              <span>{lk.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                ) : isPartsForm(formId) ? (
                   <PartsInspector />
                 ) : (
                   <p className="text-[11px] px-1 leading-relaxed" style={{ color: 'var(--st-muted)' }}>

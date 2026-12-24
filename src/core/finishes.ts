@@ -10,12 +10,15 @@ import type {
 import { getContrastRatio } from './palettes';
 
 export const BASE_OPERATORS: Array<{ id: BaseOperator; name: string; hint: string }> = [
-  { id: 'editorial', name: 'Editorial',  hint: 'Flat 3-band cel fill + ink edges' },
-  { id: 'toon',      name: 'Poster 2T',  hint: 'Bold high-contrast 2-tone cutout' },
-  { id: 'wire',      name: 'CAD Wire',   hint: 'Smoked body + glowing contour lines' },
-  { id: 'aura',      name: 'Soft Aura',  hint: 'Velvety silk matte + outer glow' },
-  { id: 'grain',     name: 'Silk Grain', hint: 'Smooth tonal ramp + fine print tooth' },
-  { id: 'mist',      name: 'Depth Mist', hint: 'Atmospheric architectural depth fog' }
+  { id: 'iridescent', name: 'Iridescent',  hint: 'Pearlescent two-tone gradient + silver bevel + tinted ink' },
+  { id: 'glass',      name: 'Glossy Cel',  hint: 'Translucent ice glass + diagonal specular bands + ink rim' },
+  { id: 'clay',       name: 'Mottled Clay',hint: 'Tactile organic speckled cel bands + crisp edge glint' },
+  { id: 'editorial',  name: 'Editorial',   hint: 'Flat 3-band cel fill + tinted ink edges' },
+  { id: 'toon',       name: 'Poster 2T',   hint: 'Bold high-contrast 2-tone cutout' },
+  { id: 'wire',       name: 'CAD Wire',    hint: 'Smoked body + glowing contour lines' },
+  { id: 'aura',       name: 'Soft Aura',   hint: 'Velvety silk matte + outer glow' },
+  { id: 'grain',      name: 'Silk Grain',  hint: 'Smooth tonal ramp + fine print tooth' },
+  { id: 'mist',       name: 'Depth Mist',  hint: 'Atmospheric architectural depth fog' }
 ];
 
 export const SCREEN_OPERATORS: Array<{ id: ScreenOperator; name: string; usesDensity: boolean }> = [
@@ -38,8 +41,38 @@ export const POST_OPERATORS: Array<{ id: PostOperator; name: string }> = [
   { id: 'register', name: 'Crop Marks' }
 ];
 
-// 8 Curated Anti-Slop Finishes built on the 6 x 8 x 6 = 288 Composable Stack!
+// 10 Curated Anti-Slop Finishes built on the 9 x 8 x 6 = 432 Composable Stack!
 export const CURATED_FINISHES: FinishSpec[] = [
+  {
+    id: 'iridescent-cel',
+    name: 'Iridescent Cel',
+    desc: 'Pearlescent two-tone bevel + hue-matched ink outline',
+    source: 'curated',
+    base: 'iridescent',
+    screen: 'none',
+    post: 'crisp',
+    params: { density: 54, edgeStrength: 0.82, contrast: 1.06, lightAngle: 38, grainAmount: 0.08 }
+  },
+  {
+    id: 'glossy-glass',
+    name: 'Glossy Glass',
+    desc: 'Translucent cel glass + diagonal reflection streaks',
+    source: 'curated',
+    base: 'glass',
+    screen: 'none',
+    post: 'crisp',
+    params: { density: 54, edgeStrength: 0.78, contrast: 1.08, lightAngle: 42, grainAmount: 0.05 }
+  },
+  {
+    id: 'mottled-clay',
+    name: 'Mottled Clay',
+    desc: 'Organic cratered cel surface + rim glint + paper tooth',
+    source: 'curated',
+    base: 'clay',
+    screen: 'none',
+    post: 'paper',
+    params: { density: 52, edgeStrength: 0.80, contrast: 1.10, lightAngle: 34, grainAmount: 0.42 }
+  },
   {
     id: 'editorial-vector',
     name: 'Editorial Vector',
@@ -51,16 +84,6 @@ export const CURATED_FINISHES: FinishSpec[] = [
     params: { density: 54, edgeStrength: 0.74, contrast: 1.08, lightAngle: 35, grainAmount: 0.0 }
   },
   {
-    id: 'cad-wire',
-    name: 'CAD Blueprint',
-    desc: 'Smoked technical shell + glowing hairline contours',
-    source: 'curated',
-    base: 'wire',
-    screen: 'none',
-    post: 'register',
-    params: { density: 54, edgeStrength: 0.78, contrast: 1.10, lightAngle: 40, grainAmount: 0.12 }
-  },
-  {
     id: 'led-matrix',
     name: 'LED Matrix',
     desc: 'Nothing OS hardware dot-matrix display',
@@ -69,6 +92,16 @@ export const CURATED_FINISHES: FinishSpec[] = [
     screen: 'led',
     post: 'phosphor',
     params: { density: 54, edgeStrength: 0.72, contrast: 1.12, lightAngle: 35, grainAmount: 0.15 }
+  },
+  {
+    id: 'cad-wire',
+    name: 'CAD Blueprint',
+    desc: 'Smoked technical shell + glowing hairline contours',
+    source: 'curated',
+    base: 'wire',
+    screen: 'none',
+    post: 'register',
+    params: { density: 54, edgeStrength: 0.78, contrast: 1.10, lightAngle: 40, grainAmount: 0.12 }
   },
   {
     id: 'soft-aura',
@@ -109,16 +142,6 @@ export const CURATED_FINISHES: FinishSpec[] = [
     screen: 'engrave',
     post: 'paper',
     params: { density: 58, edgeStrength: 0.76, contrast: 1.18, lightAngle: 25, grainAmount: 0.25 }
-  },
-  {
-    id: 'crt-terminal',
-    name: 'CRT Phosphor',
-    desc: 'Stipple bloom + scanline mask + phosphor glow',
-    source: 'curated',
-    base: 'mist',
-    screen: 'bluenoise',
-    post: 'scanline',
-    params: { density: 56, edgeStrength: 0.80, contrast: 1.22, lightAngle: 45, grainAmount: 0.30 }
   }
 ];
 
@@ -241,6 +264,15 @@ export function synthesizeFinishOffline(prompt: string): { finish: FinishSpec; p
   } else if (q.includes('led') || q.includes('nothing') || q.includes('matrix') || q.includes('dot')) {
     base = 'grain'; screen = 'led'; post = 'phosphor';
     c1 = '#f4f5f8'; c2 = '#ff3b30'; c3 = '#101218';
+  } else if (q.includes('iridesc') || q.includes('pearl') || q.includes('opal') || q.includes('holo') || q.includes('lavender')) {
+    base = 'iridescent'; screen = 'none'; post = 'crisp';
+    c1 = '#d8d5ff'; c2 = '#df85c4'; c3 = '#342254';
+  } else if (q.includes('glass') || q.includes('ice') || q.includes('acrylic') || q.includes('gloss') || q.includes('crystal')) {
+    base = 'glass'; screen = 'none'; post = 'crisp';
+    c1 = '#eef8ff'; c2 = '#89c9e8'; c3 = '#164252';
+  } else if (q.includes('clay') || q.includes('ceramic') || q.includes('mottle') || q.includes('terracotta') || q.includes('stone') || q.includes('matcha')) {
+    base = 'clay'; screen = 'none'; post = 'paper';
+    c1 = '#f6d8c8'; c2 = '#de8363'; c3 = '#4a2318';
   } else if (q.includes('newspaper') || q.includes('comic') || q.includes('halftone') || q.includes('print')) {
     base = 'editorial'; screen = 'halftone'; post = 'paper';
     c1 = '#f7f4ea'; c2 = '#2563eb'; c3 = '#111827';
@@ -280,7 +312,7 @@ export function synthesizeFinishOffline(prompt: string): { finish: FinishSpec; p
       base,
       screen,
       post,
-      params: { density: 54, edgeStrength: 0.74, contrast: 1.12, lightAngle: 36, grainAmount: 0.28 }
+      params: { density: 54, edgeStrength: 0.78, contrast: 1.1, lightAngle: 36, grainAmount: 0.24 }
     },
     palette: { id: `pal-${id}`, name: cleanTitle, c1, c2, c3 }
   };
@@ -288,7 +320,7 @@ export function synthesizeFinishOffline(prompt: string): { finish: FinishSpec; p
 
 export function sanitizeFinishFromAi(raw: Record<string, unknown>, fallbackPrompt: string): { finish: FinishSpec; palette: PaletteSpec } {
   const fb = synthesizeFinishOffline(fallbackPrompt);
-  const validBase = new Set<BaseOperator>(['editorial', 'toon', 'wire', 'aura', 'grain', 'mist']);
+  const validBase = new Set<BaseOperator>(['editorial', 'toon', 'wire', 'aura', 'grain', 'mist', 'iridescent', 'glass', 'clay']);
   const validScreen = new Set<ScreenOperator>(['none', 'halftone', 'bayer', 'bluenoise', 'led', 'engrave', 'hatch', 'riso']);
   const validPost = new Set<PostOperator>(['crisp', 'paper', 'bleed', 'scanline', 'phosphor', 'register']);
   const hexOk = (v: unknown, def: string) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : def);

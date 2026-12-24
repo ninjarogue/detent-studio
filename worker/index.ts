@@ -72,7 +72,7 @@ async function handleAiFinish(prompt: string, apiKey?: string): Promise<Response
   const sysPrompt = `You are a graphic shader director for DETENT Studio. Convert the user's surface finish idea into a strict JSON object (no markdown fences) matching:
 {
   "name": "2-3 word crisp title",
-  "base": one of ["editorial","toon","wire","aura","grain","mist"],
+  "base": one of ["editorial","toon","wire","aura","grain","mist","iridescent","glass","clay"],
   "screen": one of ["none","halftone","bayer","bluenoise","led","engrave","hatch","riso"],
   "post": one of ["crisp","paper","bleed","scanline","phosphor","register"],
   "density": integer 24..88,

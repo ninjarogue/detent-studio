@@ -13,7 +13,7 @@ export interface GridBuildResult {
   guides: { circles2: Array<{ cx: number; cy: number; r: number }> };
 }
 
-type Pt = [number, number];
+export type Pt = [number, number];
 
 const EPS = 1e-6;
 const TAU = Math.PI * 2;
@@ -45,7 +45,7 @@ export function pointInPoly(px: number, py: number, pts: Pt[]): boolean {
   return inside;
 }
 
-function ensureCCW(pts: Pt[]): Pt[] {
+export function ensureCCW(pts: Pt[]): Pt[] {
   return signedArea(pts) < 0 ? pts.slice().reverse() : pts.slice();
 }
 

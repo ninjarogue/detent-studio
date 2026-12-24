@@ -434,6 +434,26 @@ const LiveSignalCanvas: React.FC<LiveSignalCanvasProps> = ({
             ctx.stroke(p);
           }
           ctx.setLineDash([]);
+        } else if (finish.base === 'iridescent' || finish.base === 'glass' || finish.base === 'clay') {
+          const faceGrad = ctx.createLinearGradient(3, 3, 21, 21);
+          faceGrad.addColorStop(0, finish.base === 'glass' ? '#ffffff' : palette.c1);
+          faceGrad.addColorStop(1, palette.c2);
+
+          ctx.fillStyle = agentState === 'success' ? '#10b981' : palette.c1;
+          ctx.strokeStyle = palette.c3;
+          ctx.lineWidth = 0.65;
+          for (const p of pathsA) {
+            ctx.fill(p);
+            ctx.stroke(p);
+          }
+
+          ctx.fillStyle = agentState === 'success' ? '#d1fae5' : faceGrad;
+          ctx.strokeStyle = palette.c3;
+          ctx.lineWidth = 0.45;
+          for (const p of pathsB) {
+            ctx.fill(p);
+            ctx.stroke(p);
+          }
         } else {
           ctx.fillStyle = agentState === 'success' ? '#10b981' : palette.c1;
           for (const p of pathsA) ctx.fill(p);
@@ -866,6 +886,7 @@ export const UiKitStage: React.FC<UiKitStageProps> = ({
   );
 
   const stageClasses = [
+    'stage-bg',
     panelOpen ? 'has-panel' : '',
     panMode ? 'is-hand-mode' : '',
     isPanning ? 'is-panning' : '',

@@ -1,7 +1,7 @@
 import React from 'react';
-import { Sun, Moon, RotateCcw, PanelLeft } from 'lucide-react';
+import { Sun, Moon, Droplet, RotateCcw, PanelLeft } from 'lucide-react';
 import { useDetent } from '../core/store';
-import type { KitStep, SignalsStep } from '../core/types';
+import type { CanvasBackdrop, KitStep, SignalsStep } from '../core/types';
 
 interface TopBarProps {
   onResetCamera?: () => void;
@@ -21,10 +21,16 @@ const KIT_STEPS: Array<{ id: KitStep; label: string }> = [
   { id: 'export',  label: '4 · Export' }
 ];
 
+const BACKDROPS: Array<{ id: CanvasBackdrop; label: string; icon: React.ReactNode }> = [
+  { id: 'dark',   label: 'Darkroom Backdrop',        icon: <Moon size={13} strokeWidth={1.8} /> },
+  { id: 'light',  label: 'Paper Light Backdrop',     icon: <Sun size={13} strokeWidth={1.8} /> },
+  { id: 'tinted', label: 'Palette-Tinted Backdrop',  icon: <Droplet size={13} strokeWidth={1.8} /> }
+];
+
 export const TopBar: React.FC<TopBarProps> = ({ onResetCamera }) => {
   const {
-    dark,
-    setDark,
+    backdrop,
+    setBackdrop,
     studio,
     setStudio,
     panelOpen,
@@ -111,18 +117,35 @@ export const TopBar: React.FC<TopBarProps> = ({ onResetCamera }) => {
         })}
       </nav>
 
-      {/* Right: Darkroom / Paper Light + Reset / Zoom */}
+      {/* Right: Darkroom / Paper Light / Palette Tint + Reset */}
       <div className="pointer-events-auto flex items-center gap-1.5">
-        <button
-          type="button"
-          id="btn-theme"
-          onClick={() => setDark(!dark)}
-          className="hud-glass tactile w-9 h-9 rounded-full flex items-center justify-center cursor-pointer"
-          style={{ color: 'var(--st-ink)' }}
-          title={dark ? 'Switch to Paper Light' : 'Switch to Darkroom'}
+        <div
+          className="hud-glass rounded-full p-0.5 flex items-center gap-0.5"
+          role="group"
+          aria-label="Canvas backdrop"
         >
-          {dark ? <Sun size={15} strokeWidth={1.8} /> : <Moon size={15} strokeWidth={1.8} />}
-        </button>
+          {BACKDROPS.map((b) => {
+            const on = backdrop === b.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                data-backdrop={b.id}
+                onClick={() => setBackdrop(b.id)}
+                className="tactile w-8 h-8 rounded-full flex items-center justify-center cursor-pointer"
+                style={{
+                  backgroundColor: on ? 'var(--st-accent)' : 'transparent',
+                  color: on ? 'var(--st-accent-ink)' : 'var(--st-muted)'
+                }}
+                title={b.label}
+                aria-label={b.label}
+                aria-pressed={on}
+              >
+                {b.icon}
+              </button>
+            );
+          })}
+        </div>
 
         {onResetCamera ? (
           <button

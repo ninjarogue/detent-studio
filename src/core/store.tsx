@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import type {
   AgentState,
+  CanvasBackdrop,
+  CharmSelection,
   FeelTokens,
   FinishSpec,
   GridState,
@@ -23,13 +25,14 @@ import {
   type PartKind,
   type ScenePart
 } from '../signals/partsModel';
+import { charmToGlyphPaths } from '../signals/charmMeshes';
 
-const STORAGE_KEY = 'detent_studio_v1';
+const STORAGE_KEY = 'detent_studio_v2';
 
 const DEFAULT_GRID: GridState = {
-  mode: 'dual',
+  mode: 'polar',
   tool: 'cells',
-  symmetry: 'mirror',
+  symmetry: 'radial',
   activeGroup: 'A',
   dualOffset: 0.30,
   dualRings: 4,
@@ -57,26 +60,27 @@ const DEFAULT_FEEL: FeelTokens = {
 };
 
 const DEFAULT_MOTION: MotionState = {
-  behavior: 'spin',
-  speed: 0.42,
-  tilt: 16,
+  behavior: 'cycle',
+  speed: 0.46,
+  tilt: 12,
   agentState: 'idle'
 };
 
+const HEX_GLYPH = charmToGlyphPaths('hex');
+
 const DEFAULT_SAVED_SIGNAL: SavedSignal = {
-  id: 'sig-venn-default',
-  name: 'Venn Crescents',
-  formId: 'venn',
-  glyphPathsA: [
-    'M9.2 4.2 A7.2 7.2 0 1 0 9.2 19.8 A5.2 5.2 0 1 1 9.2 4.2 Z',
-    'M14.8 4.2 A7.2 7.2 0 1 1 14.8 19.8 A5.2 5.2 0 1 0 14.8 4.2 Z'
-  ],
-  glyphPathsB: ['M12 7.2 Q14.6 12 12 16.8 Q9.4 12 12 7.2 Z'],
-  behavior: 'spin',
+  id: 'sig-charm-hex-default',
+  name: 'Beveled Hex',
+  formId: 'charms',
+  glyphPathsA: HEX_GLYPH.a,
+  glyphPathsB: HEX_GLYPH.b,
+  behavior: 'cycle',
   createdAt: Date.now()
 };
 
 export interface DetentContextValue {
+  backdrop: CanvasBackdrop;
+  setBackdrop: (b: CanvasBackdrop) => void;
   dark: boolean;
   setDark: (v: boolean) => void;
   studio: StudioId;
@@ -105,6 +109,8 @@ export interface DetentContextValue {
   // Studio 1 (Signals) state
   formId: SculptFormId;
   setFormId: (id: SculptFormId) => void;
+  charmMode: CharmSelection;
+  setCharmMode: (m: CharmSelection) => void;
   grid: GridState;
   setGrid: React.Dispatch<React.SetStateAction<GridState>>;
   customSvgPolygons: [number, number][][];
@@ -184,7 +190,10 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const persisted = loadPersisted();
   const hashManifest = loadHashManifest();
 
-  const [dark, setDark] = useState(true);
+  const [backdrop, setBackdrop] = useState<CanvasBackdrop>('tinted');
+  const dark = backdrop === 'dark';
+  const setDark = useCallback((v: boolean) => setBackdrop(v ? 'dark' : 'light'), []);
+
   const [studio, setStudio] = useState<StudioId>('signals');
   const [panelOpen, setPanelOpen] = useState(true);
 
@@ -195,7 +204,8 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [customFinishes, setCustomFinishes] = useState<FinishSpec[]>(persisted.customFinishes || []);
   const [palette, setPalette] = useState<PaletteSpec>(hashManifest?.palette || CURATED_PALETTES[0]);
 
-  const [formId, setFormId] = useState<SculptFormId>('venn');
+  const [formId, setFormId] = useState<SculptFormId>('charms');
+  const [charmMode, setCharmMode] = useState<CharmSelection>('cycle');
   const [grid, setGrid] = useState<GridState>(DEFAULT_GRID);
   const [customSvgPolygons, setCustomSvgPolygons] = useState<[number, number][][]>([]);
   const [motion, setMotion] = useState<MotionState>(hashManifest?.motion || DEFAULT_MOTION);
@@ -221,9 +231,17 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [kitAgentState, setKitAgentState] = useState<AgentState>('idle');
 
   useEffect(() => {
-    document.body.classList.toggle('studio-dark', dark);
-    document.body.classList.toggle('studio-light', !dark);
-  }, [dark]);
+    document.body.classList.toggle('studio-dark', backdrop === 'dark');
+    document.body.classList.toggle('studio-light', backdrop !== 'dark');
+    document.body.classList.toggle('studio-tinted', backdrop === 'tinted');
+  }, [backdrop]);
+
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--st-tint-bg', palette.bg || palette.c1);
+    root.setProperty('--st-tint-accent', palette.c2);
+    root.setProperty('--st-tint-ink', palette.c3);
+  }, [palette]);
 
   useEffect(() => {
     try {
@@ -369,6 +387,8 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   return (
     <DetentContext.Provider
       value={{
+        backdrop,
+        setBackdrop,
         dark,
         setDark,
         studio,
@@ -390,6 +410,8 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setPalette,
         formId,
         setFormId,
+        charmMode,
+        setCharmMode,
         grid,
         setGrid,
         customSvgPolygons,

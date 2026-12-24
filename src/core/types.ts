@@ -7,8 +7,21 @@ export type StudioId = 'signals' | 'kit';
 export type SignalsStep = 'shape' | 'finish' | 'motion' | 'export';
 export type KitStep = 'element' | 'finish' | 'feel' | 'export';
 
-// Tier 1 Composable 3-Slot Finish Stack: 6 Base x 8 Screen x 6 Post = 288 looks!
-export type BaseOperator = 'editorial' | 'toon' | 'wire' | 'aura' | 'grain' | 'mist';
+export type CanvasBackdrop = 'dark' | 'light' | 'tinted';
+
+export type CharmSelection = 'cycle' | 'hex' | 'clover' | 'pentagon' | 'pick' | 'coin';
+
+// Tier 1 Composable 3-Slot Finish Stack: 9 Base x 8 Screen x 6 Post = 432 looks!
+export type BaseOperator =
+  | 'editorial'
+  | 'toon'
+  | 'wire'
+  | 'aura'
+  | 'grain'
+  | 'mist'
+  | 'iridescent'
+  | 'glass'
+  | 'clay';
 export type ScreenOperator =
   | 'none'
   | 'halftone'
@@ -44,7 +57,8 @@ export interface PaletteSpec {
   name: string;
   c1: string; // Primary / highlight ink
   c2: string; // Bold accent ink
-  c3: string; // Deep shadow / dark surface
+  c3: string; // Deep hue-matched shadow / outline ink
+  bg?: string; // Soft pastel canvas backdrop for Palette-Tinted Canvas mode
 }
 
 // Semantic 6-State Agent Signal Contract (beyond dumb spinners!)
@@ -56,10 +70,10 @@ export type AgentState =
   | 'streaming'
   | 'success';
 
-export type MotionBehavior = 'spin' | 'breathe' | 'cascade' | 'stepped' | 'twist';
+export type MotionBehavior = 'cycle' | 'spin' | 'breathe' | 'cascade' | 'stepped' | 'twist';
 
 export type SculptFormId =
-  | 'venn'
+  | 'charms'
   | 'iris'
   | 'prism'
   | 'torusknot'

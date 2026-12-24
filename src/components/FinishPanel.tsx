@@ -17,10 +17,10 @@ import type { FinishSpec } from '../core/types';
 type FinishTab = 'presets' | 'stack' | 'forge';
 
 const FORGE_IDEAS = [
-  '1978 Sony Trinitron phosphor',
-  'Japanese metro punch card',
-  'Copper banknote engraving',
-  '1-bit Playdate acid dither'
+  'Iridescent lavender cel bevel',
+  'Mottled sage ceramic clay',
+  'Glossy ice-blue cel glass',
+  '1978 Sony Trinitron phosphor'
 ];
 
 export const FinishPanel: React.FC = () => {
@@ -134,7 +134,7 @@ export const FinishPanel: React.FC = () => {
         {(
           [
             ['presets', 'Presets'],
-            ['stack', 'Stack · 288'],
+            ['stack', 'Stack · 432'],
             ['forge', '+ Forge']
           ] as Array<[FinishTab, string]>
         ).map(([id, lbl]) => (
@@ -193,12 +193,12 @@ export const FinishPanel: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: COMPOSABLE 3-SLOT FINISH STACK (6 Base x 8 Screen x 6 Post = 288 looks!) */}
+      {/* TAB 2: COMPOSABLE 3-SLOT FINISH STACK (9 Base x 8 Screen x 6 Post = 432 looks!) */}
       {tab === 'stack' && (
         <div className="space-y-2.5">
           <div className="space-y-1">
             <span className="text-[11px] font-medium block" style={{ color: 'var(--st-muted)' }}>
-              1 · Base Shading (6)
+              1 · Base Shading (9)
             </span>
             <div className="grid grid-cols-3 gap-1">
               {BASE_OPERATORS.map((b) => (
