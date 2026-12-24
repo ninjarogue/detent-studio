@@ -1,20 +1,15 @@
-interface AssetFetcher {
-  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
-}
+import { jsonResponse, logWorkerEvent, safeExternalJson } from './http';
 
-export interface WorkerEnv {
-  ASSETS: AssetFetcher;
+interface DetentWorkerEnv extends Env {
   GEMINI_API_KEY?: string;
 }
 
-function jsonResponse(payload: unknown, status = 200): Response {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store'
-    }
-  });
+interface GeminiResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{ text?: string }>;
+    };
+  }>;
 }
 
 /**
@@ -90,29 +85,30 @@ async function handleAiFinish(prompt: string, apiKey?: string): Promise<Response
 }
 User request: "${prompt}"`;
 
-  try {
-    const resp = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: sysPrompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.7 }
-        })
-      }
-    );
-    if (!resp.ok) {
-      return jsonResponse({ fallback: true, upstreamStatus: resp.status });
+  const result = await safeExternalJson<GeminiResponse>({
+    url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+    label: 'gemini-finish',
+    headers: { 'x-goog-api-key': apiKey },
+    body: {
+      contents: [{ parts: [{ text: sysPrompt }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.7 }
     }
-    const data = (await resp.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const parsed = JSON.parse(text);
+  });
+
+  if (!result.ok) {
+    return jsonResponse({ fallback: true, upstreamStatus: result.status });
+  }
+
+  const text = result.data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  try {
+    const parsed: unknown = JSON.parse(text);
     return jsonResponse({ finish: parsed });
-  } catch {
-    return jsonResponse({ fallback: true });
+  } catch (err) {
+    logWorkerEvent('warn', 'gemini_finish_invalid_json', {
+      error: err instanceof Error ? err.message : String(err),
+      sampleLen: text.length
+    });
+    return jsonResponse({ fallback: true, reason: 'invalid_json' });
   }
 }
 
@@ -124,55 +120,42 @@ async function handleAiShape(prompt: string, apiKey?: string): Promise<Response>
   const svgPrompt = `Create a minimal, bold, centered geometric emblem SVG on a 200x200 viewBox for: "${prompt}". Use 1 to 3 clean closed <path> or <polygon> shapes, crisp architectural silhouette, no text, centered around (100,100) within radius 78. Output ONLY raw <svg ...>...</svg> markup.`;
 
   let svgText = '';
-  try {
-    const nbResp = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent',
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: svgPrompt }] }],
-          generationConfig: {
-            responseModalities: ['TEXT', 'IMAGE'],
-            imageConfig: { task: 'SVG_LAYERING', aspectRatio: '1:1' }
-          }
-        })
+
+  const nbResult = await safeExternalJson<GeminiResponse>({
+    url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent',
+    label: 'nano-banana-3-svg',
+    headers: { 'x-goog-api-key': apiKey },
+    body: {
+      contents: [{ parts: [{ text: svgPrompt }] }],
+      generationConfig: {
+        responseModalities: ['TEXT', 'IMAGE'],
+        imageConfig: { task: 'SVG_LAYERING', aspectRatio: '1:1' }
       }
-    );
-    if (nbResp.ok) {
-      const data = (await nbResp.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const part = data.candidates?.[0]?.content?.parts?.find((p) => p.text?.includes('<svg'));
-      if (part?.text) svgText = part.text;
-    }
-  } catch {
-    // Fall through to Gemini 3.5 Flash Lite
+    },
+    timeoutMs: 18_000
+  });
+
+  if (nbResult.ok) {
+    const part = nbResult.data.candidates?.[0]?.content?.parts?.find((p) => p.text?.includes('<svg'));
+    if (part?.text) svgText = part.text;
   }
 
   if (!svgText) {
-    try {
-      const flashResp = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: svgPrompt }] }],
-            generationConfig: { temperature: 0.5 }
-          })
-        }
-      );
-      if (flashResp.ok) {
-        const data = (await flashResp.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        const raw = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n') || '';
-        const match = raw.match(/<svg[\s\S]*?<\/svg>/i);
-        if (match) svgText = match[0];
+    const flashResult = await safeExternalJson<GeminiResponse>({
+      url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+      label: 'gemini-svg-fallback',
+      headers: { 'x-goog-api-key': apiKey },
+      body: {
+        contents: [{ parts: [{ text: svgPrompt }] }],
+        generationConfig: { temperature: 0.5 }
       }
-    } catch {
-      // Fall through to deterministic edge synthesis
+    });
+
+    if (flashResult.ok) {
+      const raw =
+        flashResult.data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n') || '';
+      const match = raw.match(/<svg[\s\S]*?<\/svg>/i);
+      if (match) svgText = match[0];
     }
   }
 
@@ -180,7 +163,7 @@ async function handleAiShape(prompt: string, apiKey?: string): Promise<Response>
 }
 
 export default {
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(request: Request, env: DetentWorkerEnv): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname === '/api/health') {
@@ -195,7 +178,11 @@ export default {
       let body: Record<string, unknown> = {};
       try {
         body = (await request.json()) as Record<string, unknown>;
-      } catch {
+      } catch (err) {
+        logWorkerEvent('warn', 'invalid_request_json', {
+          route: url.pathname,
+          error: err instanceof Error ? err.message : String(err)
+        });
         return jsonResponse({ error: 'Invalid JSON body' }, 400);
       }
 
@@ -204,14 +191,11 @@ export default {
         return jsonResponse({ error: 'Missing prompt' }, 400);
       }
 
-      console.log(
-        JSON.stringify({
-          event: 'detent_ai_request',
-          route: url.pathname,
-          hasKey: Boolean(env.GEMINI_API_KEY),
-          promptLen: prompt.length
-        })
-      );
+      logWorkerEvent('info', 'detent_ai_request', {
+        route: url.pathname,
+        hasKey: Boolean(env.GEMINI_API_KEY),
+        promptLen: prompt.length
+      });
 
       if (url.pathname === '/api/ai/finish') {
         return handleAiFinish(prompt, env.GEMINI_API_KEY);

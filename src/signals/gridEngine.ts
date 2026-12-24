@@ -143,32 +143,6 @@ function deepInteriorPoint(pts: Pt[]): Pt {
   return bestPt;
 }
 
-function interiorPoint(pts: Pt[]): Pt {
-  const n = pts.length;
-  if (n === 0) return [0, 0];
-  if (n < 3) return [pts[0][0], pts[0][1]];
-
-  // Signed-area polygon centroid
-  let a2 = 0;
-  let cx = 0;
-  let cy = 0;
-  for (let i = 0; i < n; i++) {
-    const p = pts[i];
-    const q = pts[(i + 1) % n];
-    const cr = p[0] * q[1] - q[0] * p[1];
-    a2 += cr;
-    cx += (p[0] + q[0]) * cr;
-    cy += (p[1] + q[1]) * cr;
-  }
-  if (Math.abs(a2) > 1e-10) {
-    const tx = cx / (3 * a2);
-    const ty = cy / (3 * a2);
-    if (pointInPoly(tx, ty, pts)) return [tx, ty];
-  }
-
-  return deepInteriorPoint(pts);
-}
-
 function orient2d(a: Pt, b: Pt, c: Pt): number {
   return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }

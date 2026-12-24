@@ -4,8 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 5173",
-    "build": "tsc -b && vite build",
+    "dev": "cf dev",
+    "types:cf": "cf workers types",
+    "typecheck": "cf workers types && tsc -b",
+    "check:arch": "node --experimental-strip-types scripts/check-architecture.ts",
+    "check": "npm run check:arch && npm run typecheck",
+    "build": "npm run check && vite build",
+    "deploy": "npm run check && cf deploy",
+    "verify:live": "node --experimental-strip-types scripts/verify-runtime.ts",
     "preview": "vite preview --host 0.0.0.0 --port 4173"
   },
   "dependencies": {
