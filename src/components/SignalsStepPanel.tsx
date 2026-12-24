@@ -29,12 +29,12 @@ import type {
 } from '../core/types';
 
 const SCULPT_FORMS: Array<{ id: SculptFormId; name: string; tag: string; desc: string }> = [
-  { id: 'charms',    name: 'Beveled Charms', tag: 'Charm', desc: '5 chamfered cel-shaded shapes' },
-  { id: 'iris',      name: 'Aperture Iris',  tag: 'Grid',  desc: '12-spoke kinetic shutter' },
-  { id: 'prism',     name: 'Faceted Prism',  tag: 'Grid',  desc: 'Isometric crystal cluster' },
-  { id: 'torusknot', name: 'Sculpted Knot',  tag: '3D',    desc: 'Woven knot + editable rings' },
-  { id: 'gyro',      name: 'Double Gyro',    tag: '3D',    desc: 'Nested orbital precision rings' },
-  { id: 'orb',       name: 'Orbital Core',   tag: '3D',    desc: 'Core sphere + satellite nodes' }
+  { id: 'charms',      name: 'Beveled Charms', tag: 'Charm', desc: '5 chamfered cel-shaded shapes' },
+  { id: 'chrono-dial', name: 'Chrono Dial',    tag: '3D',    desc: 'Bezel ring + 12 index detents + sweep arc' },
+  { id: 'iris',        name: 'Aperture Iris',  tag: 'Grid',  desc: '12-spoke kinetic shutter' },
+  { id: 'prism',       name: 'Faceted Prism',  tag: 'Grid',  desc: 'Isometric crystal cluster' },
+  { id: 'torusknot',   name: 'Sculpted Knot',  tag: '3D',    desc: 'Woven knot + editable rings' },
+  { id: 'gyro',        name: 'Double Gyro',    tag: '3D',    desc: 'Nested orbital precision rings' }
 ];
 
 const CHARM_CHOICES: Array<{ id: CharmSelection; label: string }> = [

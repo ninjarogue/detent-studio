@@ -461,8 +461,8 @@ export function createAddedPart(kind: PartKind, existingCount: number): ScenePar
   };
 }
 
-export function isPartsForm(formId: string): formId is 'torusknot' | 'gyro' | 'orb' {
-  return formId === 'torusknot' || formId === 'gyro' || formId === 'orb';
+export function isPartsForm(formId: string): formId is 'torusknot' | 'gyro' | 'orb' | 'chrono-dial' {
+  return formId === 'torusknot' || formId === 'gyro' || formId === 'orb' || formId === 'chrono-dial';
 }
 
 /**

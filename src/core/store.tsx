@@ -126,7 +126,7 @@ export interface DetentContextValue {
   setSelectedPartId: (id: string | null) => void;
   hoveredPartId: string | null;
   setHoveredPartId: (id: string | null) => void;
-  loadPartsPreset: (preset: 'torusknot' | 'gyro' | 'orb') => void;
+  loadPartsPreset: (preset: 'torusknot' | 'gyro' | 'orb' | 'chrono-dial') => void;
   updatePart: (id: string, patch: Partial<ScenePart>) => void;
   addPart: (kind: PartKind) => void;
   duplicatePart: (id: string) => void;
@@ -287,7 +287,7 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCustomFinishes((prev) => prev.filter((x) => x.id !== id));
   }, []);
 
-  const loadPartsPreset = useCallback((preset: 'torusknot' | 'gyro' | 'orb') => {
+  const loadPartsPreset = useCallback((preset: 'torusknot' | 'gyro' | 'orb' | 'chrono-dial') => {
     const next = createFormParts(preset);
     setParts(next);
     const firstRing = next.find((p) => p.kind === 'ring');

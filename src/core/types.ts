@@ -74,6 +74,7 @@ export type MotionBehavior = 'cycle' | 'spin' | 'breathe' | 'cascade' | 'stepped
 
 export type SculptFormId =
   | 'charms'
+  | 'chrono-dial'
   | 'iris'
   | 'prism'
   | 'torusknot'

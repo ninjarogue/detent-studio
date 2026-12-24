@@ -22,6 +22,7 @@ const DEFAULT_KIT_VIEW: KitViewportTransform = { scale: 1.08, x: 0, y: 0 };
 
 const FORM_DISPLAY_NAMES: Record<SculptFormId, string> = {
   charms: 'Beveled Charms',
+  'chrono-dial': 'Chrono Dial',
   iris: 'Aperture Iris',
   prism: 'Faceted Prism',
   torusknot: 'Sculpted Knot',
