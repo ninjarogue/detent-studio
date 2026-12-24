@@ -13,6 +13,7 @@ import {
   polygonsToGlyphPaths
 } from './signals/gridEngine';
 import { DetentWebGLRenderer } from './signals/webglRenderer';
+import { Edit3DUxLab } from './lab/Edit3DUxLab';
 import type { SculptFormId } from './core/types';
 
 const DEFAULT_KIT_VIEW: KitViewportTransform = { scale: 1.08, x: 0, y: 0 };
@@ -399,10 +400,39 @@ const DetentShell: React.FC = () => {
   );
 };
 
-export const App: React.FC = () => (
-  <DetentProvider>
-    <DetentShell />
-  </DetentProvider>
-);
+function isUxLabRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.location.pathname.replace(/\/+$/, '') === '/ux-lab' ||
+    new URLSearchParams(window.location.search).get('lab') === 'edit3d'
+  );
+}
+
+export const App: React.FC = () => {
+  const [inLab, setInLab] = useState(isUxLabRoute);
+
+  useEffect(() => {
+    const onPop = () => setInLab(isUxLabRoute());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  if (inLab) {
+    return (
+      <Edit3DUxLab
+        onExitLab={() => {
+          window.history.pushState({}, '', '/');
+          setInLab(false);
+        }}
+      />
+    );
+  }
+
+  return (
+    <DetentProvider>
+      <DetentShell />
+    </DetentProvider>
+  );
+};
 
 export default App;

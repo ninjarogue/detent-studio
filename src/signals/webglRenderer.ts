@@ -17,6 +17,7 @@ import {
   extrudePolygons,
   type MeshData
 } from './meshExtruder';
+import { createPartMeshKey, type ScenePart } from './partsModel';
 
 export interface RenderSceneInput {
   formId: SculptFormId;
@@ -26,6 +27,10 @@ export interface RenderSceneInput {
   dark: boolean;
   paused: boolean;
   panelBias: number;
+  parts?: ScenePart[];
+  selectedPartId?: string | null;
+  hoveredPartId?: string | null;
+  enablePicking?: boolean;
 }
 
 const BASE_IDX: Record<BaseOperator, number> = {
@@ -135,6 +140,7 @@ uniform float uDepthFar;
 uniform float uFlowTime;
 uniform float uGlowBoost;
 uniform float uDark;
+uniform float uHighlight;
 
 layout(location = 0) out vec4 outCol;
 layout(location = 1) out vec4 outND;
@@ -216,9 +222,26 @@ void main() {
     col += mix(uC2, uC1, 0.4) * sheen * 0.42;
   }
 
+  // Tactile hover/selection rim glow for direct canvas picking
+  if (uHighlight > 0.01) {
+    vec3 hlCol = mix(uC1, vec3(1.0), 0.42);
+    col = mix(col, hlCol, clamp((0.14 + fres * 0.62) * uHighlight, 0.0, 0.85));
+  }
+
   col = clamp(col, 0.0, 1.0);
   outCol = vec4(col, 1.0);
   outND = vec4(N * 0.5 + 0.5, depthT);
+}
+`;
+
+const PICK_FRAG_SRC = `#version 300 es
+precision highp float;
+
+uniform vec4 uPickColor;
+out vec4 outPick;
+
+void main() {
+  outPick = uPickColor;
 }
 `;
 
@@ -858,6 +881,7 @@ export class DetentWebGLRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly geomProg: WebGLProgram;
   private readonly postProg: WebGLProgram;
+  private readonly pickProg: WebGLProgram;
   private readonly quadVao: WebGLVertexArrayObject;
 
   // Cached uniform locations — Pass 1
@@ -884,6 +908,20 @@ export class DetentWebGLRenderer {
     flowTime: WebGLUniformLocation | null;
     glowBoost: WebGLUniformLocation | null;
     dark: WebGLUniformLocation | null;
+    highlight: WebGLUniformLocation | null;
+  };
+
+  // Cached uniform locations — GPU Pick Pass
+  private readonly uPick: {
+    proj: WebGLUniformLocation | null;
+    view: WebGLUniformLocation | null;
+    model: WebGLUniformLocation | null;
+    normalMat: WebGLUniformLocation | null;
+    waveAmp: WebGLUniformLocation | null;
+    waveTime: WebGLUniformLocation | null;
+    twistAmp: WebGLUniformLocation | null;
+    scalePulse: WebGLUniformLocation | null;
+    pickColor: WebGLUniformLocation | null;
   };
 
   // Cached uniform locations — Pass 2
@@ -906,11 +944,16 @@ export class DetentWebGLRenderer {
     time: WebGLUniformLocation | null;
   };
 
-  // MRT Framebuffer
+  // MRT Framebuffer + Quarter-res Pick Framebuffer
   private fbo: WebGLFramebuffer | null = null;
   private colTex: WebGLTexture | null = null;
   private ndTex: WebGLTexture | null = null;
   private depthRb: WebGLRenderbuffer | null = null;
+  private pickFbo: WebGLFramebuffer | null = null;
+  private pickTex: WebGLTexture | null = null;
+  private pickDepthRb: WebGLRenderbuffer | null = null;
+  private pickW = 0;
+  private pickH = 0;
   private rtWidth = 0;
   private rtHeight = 0;
   private dpr = 1;
@@ -924,6 +967,7 @@ export class DetentWebGLRenderer {
   private readonly beadsMesh: GpuMesh;
   private groupAMesh: GpuMesh | null = null;
   private groupBMesh: GpuMesh | null = null;
+  private partMeshCache = new Map<string, { key: string; mesh: GpuMesh }>();
 
   // Camera orbit + inertia + screen-space pan + exponential zoom [1.4, 26.0]
   private camYaw = 0;
@@ -941,11 +985,29 @@ export class DetentWebGLRenderer {
   private navMode: 'orbit' | 'pan' = 'orbit';
   private lastPx = 0;
   private lastPy = 0;
+  private downPx = 0;
+  private downPy = 0;
+  private downButton = -1;
+  private lastHoverTs = 0;
+  private lastHoveredId: string | null = null;
   private activePointers = new Map<number, { x: number; y: number }>();
   private lastPinchDist = 0;
   private lastPinchMidX = 0;
   private lastPinchMidY = 0;
   private onZoomChange?: (zoomPct: number) => void;
+  private onPartSelect?: (partId: string | null) => void;
+  private onPartHover?: (partId: string | null) => void;
+
+  // Last frame camera/kinematics snapshot for exact GPU pick pass
+  private lastFrameSnap: {
+    proj: Float32Array;
+    view: Float32Array;
+    baseRot: Float32Array;
+    waveAmp: number;
+    waveTime: number;
+    twistAmp: number;
+    scalePulse: number;
+  } | null = null;
 
   // Scene & animation state
   private scene: RenderSceneInput | null = null;
@@ -981,6 +1043,7 @@ export class DetentWebGLRenderer {
 
     this.geomProg = linkProgram(gl, GEOM_VERT_SRC, GEOM_FRAG_SRC);
     this.postProg = linkProgram(gl, POST_VERT_SRC, POST_FRAG_SRC);
+    this.pickProg = linkProgram(gl, GEOM_VERT_SRC, PICK_FRAG_SRC);
 
     const qVao = gl.createVertexArray();
     if (!qVao) throw new Error('Failed to create fullscreen quad VAO');
@@ -1008,7 +1071,20 @@ export class DetentWebGLRenderer {
       depthFar: gl.getUniformLocation(this.geomProg, 'uDepthFar'),
       flowTime: gl.getUniformLocation(this.geomProg, 'uFlowTime'),
       glowBoost: gl.getUniformLocation(this.geomProg, 'uGlowBoost'),
-      dark: gl.getUniformLocation(this.geomProg, 'uDark')
+      dark: gl.getUniformLocation(this.geomProg, 'uDark'),
+      highlight: gl.getUniformLocation(this.geomProg, 'uHighlight')
+    };
+
+    this.uPick = {
+      proj: gl.getUniformLocation(this.pickProg, 'uProj'),
+      view: gl.getUniformLocation(this.pickProg, 'uView'),
+      model: gl.getUniformLocation(this.pickProg, 'uModel'),
+      normalMat: gl.getUniformLocation(this.pickProg, 'uNormalMat'),
+      waveAmp: gl.getUniformLocation(this.pickProg, 'uWaveAmp'),
+      waveTime: gl.getUniformLocation(this.pickProg, 'uWaveTime'),
+      twistAmp: gl.getUniformLocation(this.pickProg, 'uTwistAmp'),
+      scalePulse: gl.getUniformLocation(this.pickProg, 'uScalePulse'),
+      pickColor: gl.getUniformLocation(this.pickProg, 'uPickColor')
     };
 
     this.uP = {
@@ -1040,6 +1116,7 @@ export class DetentWebGLRenderer {
     // Attach pointer, multi-touch & wheel camera controls
     this.canvas.style.touchAction = 'none';
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
+    this.canvas.addEventListener('pointerleave', this.onPointerLeave);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
@@ -1078,6 +1155,13 @@ export class DetentWebGLRenderer {
     e.preventDefault();
   };
 
+  private readonly onPointerLeave = (): void => {
+    if (this.lastHoveredId !== null) {
+      this.lastHoveredId = null;
+      this.onPartHover?.(null);
+    }
+  };
+
   private readonly onPointerDown = (e: PointerEvent): void => {
     this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -1089,6 +1173,7 @@ export class DetentWebGLRenderer {
       this.lastPinchMidY = (pts[0].y + pts[1].y) * 0.5;
       this.dragging = true;
       this.dragMode = 'pan';
+      this.downButton = -1;
       this.camVelYaw = 0;
       this.camVelPitch = 0;
       return;
@@ -1105,6 +1190,9 @@ export class DetentWebGLRenderer {
     this.dragMode = isPanClick ? 'pan' : 'orbit';
     this.lastPx = e.clientX;
     this.lastPy = e.clientY;
+    this.downPx = e.clientX;
+    this.downPy = e.clientY;
+    this.downButton = e.button;
     this.camVelYaw = 0;
     this.camVelPitch = 0;
     try {
@@ -1137,7 +1225,27 @@ export class DetentWebGLRenderer {
       return;
     }
 
-    if (!this.dragging) return;
+    if (!this.dragging) {
+      // Throttled GPU hover picking when direct canvas pick mode is active
+      if (
+        this.scene?.enablePicking &&
+        this.scene.parts?.length &&
+        e.target === this.canvas &&
+        e.pointerType !== 'touch'
+      ) {
+        const now = performance.now();
+        if (now - this.lastHoverTs > 42) {
+          this.lastHoverTs = now;
+          const hit = this.pickPartAt(e.clientX, e.clientY);
+          if (hit !== this.lastHoveredId) {
+            this.lastHoveredId = hit;
+            this.onPartHover?.(hit);
+          }
+        }
+      }
+      return;
+    }
+
     const dx = e.clientX - this.lastPx;
     const dy = e.clientY - this.lastPy;
     this.lastPx = e.clientX;
@@ -1156,6 +1264,12 @@ export class DetentWebGLRenderer {
   };
 
   private readonly onPointerUp = (e: PointerEvent): void => {
+    const wasCleanLeftClick =
+      this.dragging &&
+      this.downButton === 0 &&
+      this.activePointers.size <= 1 &&
+      Math.hypot(e.clientX - this.downPx, e.clientY - this.downPy) < 5;
+
     this.activePointers.delete(e.pointerId);
     if (this.activePointers.size < 2) {
       this.lastPinchDist = 0;
@@ -1163,6 +1277,12 @@ export class DetentWebGLRenderer {
     if (this.activePointers.size === 0) {
       this.dragging = false;
       this.dragMode = 'none';
+      this.downButton = -1;
+    }
+
+    if (wasCleanLeftClick && this.scene?.enablePicking && this.scene.parts?.length) {
+      const hit = this.pickPartAt(e.clientX, e.clientY);
+      this.onPartSelect?.(hit);
     }
   };
 
@@ -1292,6 +1412,14 @@ export class DetentWebGLRenderer {
     this.emitZoom();
   }
 
+  public setOnPartPick(
+    onSelect?: (partId: string | null) => void,
+    onHover?: (partId: string | null) => void
+  ): void {
+    this.onPartSelect = onSelect;
+    this.onPartHover = onHover;
+  }
+
   public zoomBy(multiplier: number): void {
     this.camDistTarget = Math.max(1.4, Math.min(26.0, this.camDistTarget * multiplier));
     this.emitZoom();
@@ -1306,6 +1434,175 @@ export class DetentWebGLRenderer {
     this.camPanXTarget = 0;
     this.camPanYTarget = 0;
     this.emitZoom();
+  }
+
+  private ensurePickTarget(): void {
+    const gl = this.gl;
+    const w = Math.max(64, Math.round(this.rtWidth * 0.5));
+    const h = Math.max(64, Math.round(this.rtHeight * 0.5));
+    if (this.pickFbo && this.pickW === w && this.pickH === h) return;
+
+    if (this.pickFbo) gl.deleteFramebuffer(this.pickFbo);
+    if (this.pickTex) gl.deleteTexture(this.pickTex);
+    if (this.pickDepthRb) gl.deleteRenderbuffer(this.pickDepthRb);
+
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+
+    const depth = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    this.pickFbo = fbo;
+    this.pickTex = tex;
+    this.pickDepthRb = depth;
+    this.pickW = w;
+    this.pickH = h;
+  }
+
+  private syncPartMeshes(parts: ScenePart[]): void {
+    const gl = this.gl;
+    const alive = new Set<string>();
+    for (const part of parts) {
+      alive.add(part.id);
+      const key = createPartMeshKey(part);
+      const existing = this.partMeshCache.get(part.id);
+      if (existing && existing.key === key) continue;
+      if (existing) deleteMesh(gl, existing.mesh);
+
+      let meshData: MeshData;
+      if (part.kind === 'ring') {
+        meshData = buildRingMesh(part.radius, part.thickness, part.arcSweep);
+      } else if (part.kind === 'sphere') {
+        meshData = buildSphereMesh(part.radius);
+      } else if (part.kind === 'beads') {
+        meshData = buildBeadsMesh(part.count, part.radius, part.thickness);
+      } else {
+        meshData = buildTorusKnotMesh(part.count, part.qLoops, part.radius / 3.0, part.thickness);
+      }
+      this.partMeshCache.set(part.id, { key, mesh: uploadMesh(gl, meshData) });
+    }
+
+    for (const [id, entry] of this.partMeshCache.entries()) {
+      if (!alive.has(id)) {
+        deleteMesh(gl, entry.mesh);
+        this.partMeshCache.delete(id);
+      }
+    }
+  }
+
+  private computePartModel(part: ScenePart, baseRot: Float32Array): Float32Array {
+    const rad = Math.PI / 180;
+    let local = mat4Multiply(
+      mat4RotateZ(part.tiltZ * rad),
+      mat4Multiply(mat4RotateY(part.tiltY * rad), mat4RotateX(part.tiltX * rad))
+    );
+
+    if (Math.abs(part.spinSpeed) > 0.0001) {
+      const a = this.simTime * part.spinSpeed;
+      const spinM =
+        part.spinAxis === 'x'
+          ? mat4RotateX(a)
+          : part.spinAxis === 'y'
+            ? mat4RotateY(a)
+            : mat4RotateZ(a);
+      local = mat4Multiply(local, spinM);
+    }
+
+    if (Math.abs(part.scale - 1.0) > 0.0001) {
+      local = mat4Multiply(local, mat4Scale(part.scale, part.scale, part.scale));
+    }
+
+    return mat4Multiply(baseRot, local);
+  }
+
+  public pickPartAt(clientX: number, clientY: number): string | null {
+    if (this.disposed || !this.scene?.parts?.length || !this.lastFrameSnap) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const nx = (clientX - rect.left) / rect.width;
+    const ny = 1 - (clientY - rect.top) / rect.height;
+    if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return null;
+
+    this.ensurePickTarget();
+    if (!this.pickFbo) return null;
+
+    const gl = this.gl;
+    const parts = this.scene.parts;
+    this.syncPartMeshes(parts);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickFbo);
+    gl.viewport(0, 0, this.pickW, this.pickH);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LESS);
+    gl.depthMask(true);
+    gl.disable(gl.CULL_FACE);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    const snap = this.lastFrameSnap;
+    gl.useProgram(this.pickProg);
+    gl.uniformMatrix4fv(this.uPick.proj, false, snap.proj);
+    gl.uniformMatrix4fv(this.uPick.view, false, snap.view);
+    gl.uniform1f(this.uPick.waveAmp, snap.waveAmp);
+    gl.uniform1f(this.uPick.waveTime, snap.waveTime);
+    gl.uniform1f(this.uPick.twistAmp, snap.twistAmp);
+    gl.uniform1f(this.uPick.scalePulse, snap.scalePulse);
+
+    const visibleParts: ScenePart[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (!part.visible) continue;
+      const entry = this.partMeshCache.get(part.id);
+      if (!entry || entry.mesh.count === 0) continue;
+
+      const idxCode = visibleParts.length + 1;
+      visibleParts.push(part);
+      const model = this.computePartModel(part, snap.baseRot);
+      const mv = mat4Multiply(snap.view, model);
+      gl.uniformMatrix4fv(this.uPick.model, false, model);
+      gl.uniformMatrix3fv(this.uPick.normalMat, false, extractUpperMat3(mv));
+      gl.uniform4f(this.uPick.pickColor, idxCode / 255, 0, 0, 1);
+      gl.bindVertexArray(entry.mesh.vao);
+      gl.drawElements(gl.TRIANGLES, entry.mesh.count, gl.UNSIGNED_INT, 0);
+    }
+
+    gl.bindVertexArray(null);
+
+    const px = Math.max(0, Math.min(this.pickW - 1, Math.floor(nx * this.pickW)));
+    const py = Math.max(0, Math.min(this.pickH - 1, Math.floor(ny * this.pickH)));
+    // Sample a tiny 3x3 patch around cursor so thin wireframe rings feel effortless to click!
+    const x0 = Math.max(0, px - 1);
+    const y0 = Math.max(0, py - 1);
+    const rw = Math.min(this.pickW - x0, 3);
+    const rh = Math.min(this.pickH - y0, 3);
+    const buf = new Uint8Array(rw * rh * 4);
+    gl.readPixels(x0, y0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    // Prefer exact center pixel first, then nearest neighbor in 3x3 ring forgiveness kernel
+    const centerIdx = ((py - y0) * rw + (px - x0)) * 4;
+    const centerCode = buf[centerIdx];
+    if (centerCode > 0 && centerCode <= visibleParts.length) {
+      return visibleParts[centerCode - 1].id;
+    }
+    for (let i = 0; i < buf.length; i += 4) {
+      const code = buf[i];
+      if (code > 0 && code <= visibleParts.length) {
+        return visibleParts[code - 1].id;
+      }
+    }
+    return null;
   }
 
   public start(): void {
@@ -1378,6 +1675,7 @@ export class DetentWebGLRenderer {
     this.resizeObs = null;
 
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
     window.removeEventListener('pointercancel', this.onPointerUp);
@@ -1393,13 +1691,21 @@ export class DetentWebGLRenderer {
     deleteMesh(gl, this.beadsMesh);
     deleteMesh(gl, this.groupAMesh);
     deleteMesh(gl, this.groupBMesh);
+    for (const entry of this.partMeshCache.values()) {
+      deleteMesh(gl, entry.mesh);
+    }
+    this.partMeshCache.clear();
     gl.deleteVertexArray(this.quadVao);
     gl.deleteProgram(this.geomProg);
     gl.deleteProgram(this.postProg);
+    gl.deleteProgram(this.pickProg);
     if (this.fbo) gl.deleteFramebuffer(this.fbo);
     if (this.colTex) gl.deleteTexture(this.colTex);
     if (this.ndTex) gl.deleteTexture(this.ndTex);
     if (this.depthRb) gl.deleteRenderbuffer(this.depthRb);
+    if (this.pickFbo) gl.deleteFramebuffer(this.pickFbo);
+    if (this.pickTex) gl.deleteTexture(this.pickTex);
+    if (this.pickDepthRb) gl.deleteRenderbuffer(this.pickDepthRb);
   }
 
   private renderFrame(dt: number): void {
@@ -1562,11 +1868,22 @@ export class DetentWebGLRenderer {
     gl.clearBufferfv(gl.COLOR, 1, new Float32Array([0.5, 0.5, 1.0, 1.0]));
     gl.clearBufferfv(gl.DEPTH, 0, new Float32Array([1.0]));
 
+    const waveTime = this.simTime * (3.2 + motion.speed * 2.5);
+    this.lastFrameSnap = {
+      proj,
+      view,
+      baseRot,
+      waveAmp,
+      waveTime,
+      twistAmp,
+      scalePulse
+    };
+
     gl.useProgram(this.geomProg);
     gl.uniformMatrix4fv(this.uG.proj, false, proj);
     gl.uniformMatrix4fv(this.uG.view, false, view);
     gl.uniform1f(this.uG.waveAmp, waveAmp);
-    gl.uniform1f(this.uG.waveTime, this.simTime * (3.2 + motion.speed * 2.5));
+    gl.uniform1f(this.uG.waveTime, waveTime);
     gl.uniform1f(this.uG.twistAmp, twistAmp);
     gl.uniform1f(this.uG.scalePulse, scalePulse);
     gl.uniform1i(this.uG.base, BASE_IDX[finish.base]);
@@ -1583,17 +1900,35 @@ export class DetentWebGLRenderer {
     gl.uniform1f(this.uG.glowBoost, this.blendGlow);
     gl.uniform1f(this.uG.dark, dark ? 1.0 : 0.0);
 
-    const drawMesh = (mesh: GpuMesh | null, model: Float32Array, groupIdx: 0 | 1) => {
+    const drawMesh = (
+      mesh: GpuMesh | null,
+      model: Float32Array,
+      groupIdx: 0 | 1,
+      highlightAmt = 0
+    ) => {
       if (!mesh || mesh.count === 0) return;
       const mv = mat4Multiply(view, model);
       gl.uniformMatrix4fv(this.uG.model, false, model);
       gl.uniformMatrix3fv(this.uG.normalMat, false, extractUpperMat3(mv));
       gl.uniform1i(this.uG.group, groupIdx);
+      gl.uniform1f(this.uG.highlight, highlightAmt);
       gl.bindVertexArray(mesh.vao);
       gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0);
     };
 
-    if (formId === 'torusknot') {
+    if (this.scene.parts && this.scene.parts.length > 0) {
+      this.syncPartMeshes(this.scene.parts);
+      for (const part of this.scene.parts) {
+        if (!part.visible) continue;
+        const entry = this.partMeshCache.get(part.id);
+        if (!entry) continue;
+        const model = this.computePartModel(part, baseRot);
+        const isSel = this.scene.selectedPartId === part.id;
+        const isHov = this.scene.hoveredPartId === part.id;
+        const hl = this.scene.enablePicking ? (isSel ? 0.95 : isHov ? 0.52 : 0) : 0;
+        drawMesh(entry.mesh, model, part.group === 'A' ? 0 : 1, hl);
+      }
+    } else if (formId === 'torusknot') {
       drawMesh(this.knotMesh, baseRot, 0);
       const haloRing = mat4Multiply(
         baseRot,

@@ -420,19 +420,22 @@ function cross3(
   return [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
 }
 
-export function buildTorusKnotMesh(): MeshData {
-  const p = 2;
-  const q = 3;
+export function buildTorusKnotMesh(
+  p = 2,
+  q = 3,
+  scale = 0.255,
+  tube = 0.19
+): MeshData {
+  const safeP = Math.max(1, Math.min(6, Math.round(p)));
+  const safeQ = Math.max(1, Math.min(9, Math.round(q)));
   const uSegs = 160;
   const vSegs = 28;
-  const scale = 0.255;
-  const tube = 0.19;
   const tau = Math.PI * 2;
 
   const evalCurve = (u: number): [number, number, number] => {
     const cu = Math.cos(u);
     const su = Math.sin(u);
-    const qu = (q * u) / p;
+    const qu = (safeQ * u) / safeP;
     const r = (2 + Math.cos(qu)) * scale;
     return [r * cu, r * su, Math.sin(qu) * scale * 1.15];
   };
@@ -441,7 +444,7 @@ export function buildTorusKnotMesh(): MeshData {
 
   for (let i = 0; i <= uSegs; i++) {
     const uFrac = i / uSegs;
-    const u = uFrac * tau * p;
+    const u = uFrac * tau * safeP;
     const pos0 = evalCurve(u);
     const pos1 = evalCurve(u + 0.002);
     const tx = pos1[0] - pos0[0];
@@ -494,15 +497,19 @@ export function buildTorusKnotMesh(): MeshData {
   return finalizeBuilder(b);
 }
 
-export function buildRingMesh(R = 0.86, tube = 0.042): MeshData {
-  const uSegs = 96;
+export function buildRingMesh(R = 0.86, tube = 0.042, arcSweep = 1.0): MeshData {
+  const sweep = Math.max(0.12, Math.min(1.0, arcSweep));
+  const isClosed = sweep >= 0.995;
+  const uSegs = Math.max(20, Math.round(96 * sweep));
   const vSegs = 20;
   const tau = Math.PI * 2;
+  const totalAng = isClosed ? tau : tau * sweep;
+  const startAng = isClosed ? 0 : -totalAng * 0.5;
   const b = createBuilder();
 
   for (let i = 0; i <= uSegs; i++) {
     const uFrac = i / uSegs;
-    const u = uFrac * tau;
+    const u = startAng + uFrac * totalAng;
     const cu = Math.cos(u);
     const su = Math.sin(u);
     const cx = cu * R;
@@ -528,6 +535,41 @@ export function buildRingMesh(R = 0.86, tube = 0.042): MeshData {
       const d = i * stride + (j + 1);
       b.idx.push(a, bIdx, c, a, c, d);
     }
+  }
+
+  // Watertight rounded endcaps for open kinetic arc rings
+  if (!isClosed) {
+    const addCap = (u: number, dirSign: 1 | -1, ph: number) => {
+      const cu = Math.cos(u);
+      const su = Math.sin(u);
+      const cx = cu * R;
+      const cy = su * R;
+      // Tangent along ring at u is (-su, cu, 0)
+      const tx = -su * dirSign;
+      const ty = cu * dirSign;
+      const centerIdx = b.pos.length / 3;
+      pushVert(b, cx + tx * tube * 0.45, cy + ty * tube * 0.45, 0, tx, ty, 0, ph);
+      const rimBase = b.pos.length / 3;
+      for (let j = 0; j <= vSegs; j++) {
+        const v = (j / vSegs) * tau;
+        const cv = Math.cos(v);
+        const sv = Math.sin(v);
+        const rx = cu * cv;
+        const ry = su * cv;
+        const rz = sv;
+        const nn = norm3(rx * 0.6 + tx * 0.8, ry * 0.6 + ty * 0.8, rz * 0.6);
+        pushVert(b, cx + rx * tube, cy + ry * tube, rz * tube, nn[0], nn[1], nn[2], ph);
+      }
+      for (let j = 0; j < vSegs; j++) {
+        if (dirSign === 1) {
+          b.idx.push(centerIdx, rimBase + j, rimBase + j + 1);
+        } else {
+          b.idx.push(centerIdx, rimBase + j + 1, rimBase + j);
+        }
+      }
+    };
+    addCap(startAng, -1, 0);
+    addCap(startAng + totalAng, 1, 1);
   }
 
   return finalizeBuilder(b);
