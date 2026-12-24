@@ -4,7 +4,6 @@ import { useDetent } from '../core/store';
 
 export const CanvasPartBar: React.FC = () => {
   const {
-    panelOpen,
     palette,
     parts,
     selectedPartId,
@@ -19,11 +18,7 @@ export const CanvasPartBar: React.FC = () => {
   const hoveredPart = parts.find((p) => p.id === hoveredPartId) || null;
 
   return (
-    <div
-      className={`pointer-events-none fixed top-16 left-0 right-0 z-20 flex justify-center px-3 transition-[padding] duration-200 ${
-        panelOpen ? 'lg:pl-[312px]' : ''
-      }`}
-    >
+    <div className="pointer-events-none fixed top-16 left-0 right-0 z-20 flex justify-center px-3">
       {selectedPart ? (
         <div
           id="canvas-pick-bar"

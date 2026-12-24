@@ -250,7 +250,7 @@ export const HeroPickerLab: React.FC<HeroPickerLabProps> = ({ onBackToStudio }) 
       motion: LAB_MOTION,
       dark,
       paused,
-      panelBias: typeof window !== 'undefined' && window.innerWidth >= 820 ? -0.34 : 0,
+      panelBias: 0,
       parts: activeSpec.kind === '3d' ? parts : undefined,
       selectedPartId: activeSpec.kind === '3d' ? selectedPartId : null,
       hoveredPartId: activeSpec.kind === '3d' ? hoveredPartId : null,

@@ -151,18 +151,34 @@ function buildCoinContour(segs = 72): Pt[] {
   return ensureCCW(pts);
 }
 
+function centerContour(pts: Pt[]): Pt[] {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of pts) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  return pts.map(([x, y]) => [x - cx, y - cy] as Pt);
+}
+
 export function getCharmContour(kind: CharmShapeId): Pt[] {
   switch (kind) {
     case 'hex':
-      return buildRoundedPolygon(6, 0.96, 0.20, 0, 9);
+      return centerContour(buildRoundedPolygon(6, 0.96, 0.20, 0, 9));
     case 'clover':
-      return buildCloverContour(96);
+      return centerContour(buildCloverContour(96));
     case 'pentagon':
-      return buildRoundedPolygon(5, 0.96, 0.25, Math.PI * 0.5, 10);
+      return centerContour(buildRoundedPolygon(5, 0.96, 0.25, Math.PI * 0.5, 10));
     case 'pick':
-      return buildPickContour();
+      return centerContour(buildPickContour());
     case 'coin':
-      return buildCoinContour(72);
+      return centerContour(buildCoinContour(72));
   }
 }
 

@@ -588,7 +588,8 @@ export const UiKitStage: React.FC<UiKitStageProps> = ({
 
       // Zoom around pointer relative to viewport center
       const rect = el.getBoundingClientRect();
-      const padLeft = window.innerWidth >= 1024 && panelOpen ? 326 : 24;
+      const padLeft =
+        window.innerWidth >= 1024 && window.innerWidth <= 1380 && panelOpen ? 320 : 24;
       const cx = rect.left + padLeft + (rect.width - padLeft - 24) * 0.5;
       const cy = rect.top + 68 + (rect.height - 68 - 86) * 0.5;
       const ox = e.clientX - cx;

@@ -36,7 +36,6 @@ const DetentShell: React.FC = () => {
   const {
     dark,
     studio,
-    panelOpen,
     formId,
     charmMode,
     grid,
@@ -64,18 +63,7 @@ const DetentShell: React.FC = () => {
   const [kitTransform, setKitTransform] = useState<KitViewportTransform>(DEFAULT_KIT_VIEW);
   const [kitPanMode, setKitPanMode] = useState(false);
 
-  const [isDesktop, setIsDesktop] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 820 : true
-  );
-
   const partsActive = isPartsForm(formId);
-
-  // Track viewport width for gentle Signals camera horizontal framing bias
-  useEffect(() => {
-    const onResize = () => setIsDesktop(window.innerWidth >= 820);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
 
   // Memoize 2D Grid arrangement & group A/B polygons
   const builtGrid = useMemo(() => generateGridCells(grid), [grid]);
@@ -130,7 +118,7 @@ const DetentShell: React.FC = () => {
         motion,
         dark,
         paused,
-        panelBias: panelOpen && isDesktop ? -0.46 : 0,
+        panelBias: 0,
         parts: partsActive ? parts : undefined,
         selectedPartId: partsActive ? selectedPartId : null,
         hoveredPartId: partsActive ? hoveredPartId : null,
@@ -179,7 +167,7 @@ const DetentShell: React.FC = () => {
       motion,
       dark,
       paused,
-      panelBias: panelOpen && isDesktop ? -0.46 : 0,
+      panelBias: 0,
       parts: partsActive ? parts : undefined,
       selectedPartId: partsActive ? selectedPartId : null,
       hoveredPartId: partsActive ? hoveredPartId : null,
@@ -194,8 +182,6 @@ const DetentShell: React.FC = () => {
     motion,
     dark,
     paused,
-    panelOpen,
-    isDesktop,
     partsActive,
     parts,
     selectedPartId,

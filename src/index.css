@@ -4,7 +4,7 @@
 :root {
   color-scheme: dark;
   --st-bg: #090a0d;
-  --st-bg-grad: radial-gradient(circle at 56% 46%, #141722 0%, #0a0c10 60%, #06070a 100%);
+  --st-bg-grad: radial-gradient(circle at 50% 50%, #141722 0%, #0a0c10 60%, #06070a 100%);
   --st-dot: rgba(255, 255, 255, 0.048);
   --st-glass: rgba(15, 17, 23, 0.80);
   --st-rim: rgba(255, 255, 255, 0.10);
@@ -24,7 +24,7 @@
 body.studio-light {
   color-scheme: light;
   --st-bg: #f2f1ec;
-  --st-bg-grad: radial-gradient(circle at 56% 46%, #ffffff 0%, #f2f1ec 62%, #e6e4dc 100%);
+  --st-bg-grad: radial-gradient(circle at 50% 50%, #ffffff 0%, #f2f1ec 62%, #e6e4dc 100%);
   --st-dot: rgba(15, 23, 42, 0.072);
   --st-glass: rgba(255, 255, 255, 0.84);
   --st-rim: rgba(15, 23, 42, 0.09);
@@ -44,7 +44,7 @@ body.studio-light {
 body.studio-tinted {
   --st-bg: var(--st-tint-bg, #e8e4f8);
   --st-bg-grad: radial-gradient(
-    circle at 56% 46%,
+    circle at 50% 50%,
     color-mix(in srgb, var(--st-tint-bg, #e8e4f8) 54%, #ffffff 46%) 0%,
     var(--st-tint-bg, #e8e4f8) 64%,
     color-mix(in srgb, var(--st-tint-bg, #e8e4f8) 84%, var(--st-tint-accent, #df85c4) 16%) 100%
