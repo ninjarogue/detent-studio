@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sun, Moon, Droplet, RotateCcw, PanelLeft } from 'lucide-react';
+import { Sun, Moon, Droplet, RotateCcw, PanelLeft, SlidersHorizontal } from 'lucide-react';
 import { useDetent } from '../core/store';
 import type { CanvasBackdrop, KitStep, SignalsStep } from '../core/types';
 
@@ -32,7 +32,6 @@ export const TopBar: React.FC<TopBarProps> = ({ onResetCamera }) => {
     backdrop,
     setBackdrop,
     studio,
-    setStudio,
     panelOpen,
     setPanelOpen,
     signalsStep,
@@ -45,50 +44,38 @@ export const TopBar: React.FC<TopBarProps> = ({ onResetCamera }) => {
   const activeStep = studio === 'signals' ? signalsStep : kitStep;
 
   return (
-    <header className="pointer-events-none fixed top-3.5 left-3.5 right-3.5 z-30 flex items-center justify-between gap-2">
-      {/* Left: Brand + Sibling Studio Switcher */}
+    <header className="pointer-events-none fixed hud-top-bar z-30 flex items-center justify-between gap-2">
+      {/* Left: Focused DETENT Brand + Inspector / Bottom-Sheet Toggle */}
       <div className="pointer-events-auto flex items-center gap-1.5">
         <button
           type="button"
           onClick={() => setPanelOpen(!panelOpen)}
           className="hud-glass tactile h-9 px-3 rounded-full flex items-center gap-2 text-xs font-medium cursor-pointer"
-          style={{ color: 'var(--st-ink)' }}
-          title="Hide / Show Step Panel"
+          style={{
+            color: 'var(--st-ink)',
+            borderColor: panelOpen ? 'var(--st-rim-bright)' : 'var(--st-rim)'
+          }}
+          title="Hide / Show Inspector Panel"
+          aria-label="Toggle inspector panel"
+          aria-expanded={panelOpen}
         >
-          <PanelLeft size={14} strokeWidth={1.8} />
+          <span className="hidden md:inline-flex">
+            <PanelLeft size={14} strokeWidth={1.8} />
+          </span>
+          <span className="inline-flex md:hidden">
+            <SlidersHorizontal size={14} strokeWidth={1.8} />
+          </span>
           <span className="font-semibold tracking-tight">DETENT</span>
-        </button>
-
-        {/* Focused Sibling Studio Switcher (Shares Palette, Finish & Saved Signals!) */}
-        <div className="hud-glass rounded-full p-0.5 flex items-center gap-0.5">
-          <button
-            type="button"
-            data-studio="signals"
-            onClick={() => setStudio('signals')}
-            className="tactile h-8 px-3 rounded-full text-xs font-medium cursor-pointer"
-            style={{
-              backgroundColor: studio === 'signals' ? 'var(--st-accent)' : 'transparent',
-              color: studio === 'signals' ? 'var(--st-accent-ink)' : 'var(--st-muted)'
-            }}
+          <span
+            className="text-[10px] font-medium px-1.5 py-0.5 rounded-full hidden sm:inline"
+            style={{ background: 'var(--st-subtle)', color: 'var(--st-muted)' }}
           >
             Signals
-          </button>
-          <button
-            type="button"
-            data-studio="kit"
-            onClick={() => setStudio('kit')}
-            className="tactile h-8 px-3 rounded-full text-xs font-medium cursor-pointer"
-            style={{
-              backgroundColor: studio === 'kit' ? 'var(--st-accent)' : 'transparent',
-              color: studio === 'kit' ? 'var(--st-accent-ink)' : 'var(--st-muted)'
-            }}
-          >
-            UI Kit
-          </button>
-        </div>
+          </span>
+        </button>
       </div>
 
-      {/* Center: Calm 4-Step Guided Flow */}
+      {/* Center: Calm 4-Step Guided Flow (Desktop; mobile uses the bottom-sheet step tabs) */}
       <nav
         aria-label="Creation steps"
         className="pointer-events-auto hud-glass rounded-full p-1 hidden md:flex items-center gap-0.5"
@@ -152,12 +139,13 @@ export const TopBar: React.FC<TopBarProps> = ({ onResetCamera }) => {
             type="button"
             id="btn-reset-cam"
             onClick={onResetCamera}
-            className="hud-glass tactile h-9 px-3 rounded-full hidden sm:flex items-center gap-1.5 text-xs font-medium cursor-pointer"
+            className="hud-glass tactile h-9 w-9 sm:w-auto sm:px-3 rounded-full flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer"
             style={{ color: 'var(--st-muted)' }}
             title="Reset Pan, Zoom & Camera (0)"
+            aria-label="Reset camera"
           >
             <RotateCcw size={13} strokeWidth={1.8} />
-            <span>Reset</span>
+            <span className="hidden sm:inline">Reset</span>
           </button>
         ) : null}
       </div>

@@ -10,33 +10,19 @@ import { UiKitStage, type KitViewportTransform } from './kit/UiKitStage';
 import {
   buildApertureIrisPolygons,
   generateGridCells,
-  getGroupPolygons,
-  polygonsToGlyphPaths
+  getGroupPolygons
 } from './signals/gridEngine';
-import { CHARM_META, charmToGlyphPaths } from './signals/charmMeshes';
-import { isPartsForm, partsToGlyphPaths } from './signals/partsModel';
+import { isPartsForm } from './signals/partsModel';
 import { DetentWebGLRenderer } from './signals/webglRenderer';
 import { HeroPickerLab } from './lab/HeroPickerLab';
-import type { SculptFormId } from './core/types';
 
 const DEFAULT_KIT_VIEW: KitViewportTransform = { scale: 1.08, x: 0, y: 0 };
-
-const FORM_DISPLAY_NAMES: Record<SculptFormId, string> = {
-  charms: 'Hardware Tokens',
-  'chrono-dial': 'Chrono Dial',
-  iris: 'Aperture Iris',
-  prism: 'Faceted Prism',
-  torusknot: 'Sculpted Knot',
-  gyro: 'Double Gyro',
-  orb: 'Orbital Core',
-  'custom-grid': 'Custom Grid',
-  'custom-svg': 'Custom SVG'
-};
 
 const DetentShell: React.FC = () => {
   const {
     dark,
     studio,
+    panelOpen,
     formId,
     charmMode,
     grid,
@@ -50,13 +36,15 @@ const DetentShell: React.FC = () => {
     selectedPartId,
     setSelectedPartId,
     hoveredPartId,
-    setHoveredPartId,
-    commitSignalToKit
+    setHoveredPartId
   } = useDetent();
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<DetentWebGLRenderer | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
 
   // Viewport zoom & pan states across BOTH studios
   const [signalsZoomPct, setSignalsZoomPct] = useState(100);
@@ -65,6 +53,14 @@ const DetentShell: React.FC = () => {
   const [kitPanMode, setKitPanMode] = useState(false);
 
   const partsActive = isPartsForm(formId);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   // Memoize 2D Grid arrangement & group A/B polygons
   const builtGrid = useMemo(() => generateGridCells(grid), [grid]);
@@ -123,6 +119,7 @@ const DetentShell: React.FC = () => {
         dark,
         paused,
         panelBias: 0,
+        sheetLift: isMobile && panelOpen ? 1 : 0,
         parts: partsActive ? parts : undefined,
         selectedPartId: partsActive ? selectedPartId : null,
         hoveredPartId: partsActive ? hoveredPartId : null,
@@ -172,6 +169,7 @@ const DetentShell: React.FC = () => {
       dark,
       paused,
       panelBias: 0,
+      sheetLift: isMobile && panelOpen ? 1 : 0,
       parts: partsActive ? parts : undefined,
       selectedPartId: partsActive ? selectedPartId : null,
       hoveredPartId: partsActive ? hoveredPartId : null,
@@ -186,6 +184,8 @@ const DetentShell: React.FC = () => {
     motion,
     dark,
     paused,
+    isMobile,
+    panelOpen,
     partsActive,
     parts,
     selectedPartId,
@@ -290,52 +290,6 @@ const DetentShell: React.FC = () => {
     }
   }, []);
 
-  // The Magic Bridge: carry active custom Signal (Charms, Grid, SVG, or Edited 3D Parts!) straight into UI Kit!
-  const handleWearInKit = useCallback(() => {
-    const charmGlyph =
-      formId === 'charms'
-        ? charmToGlyphPaths(charmMode === 'cycle' ? 'keycap' : charmMode)
-        : null;
-    const synthParts = partsActive ? partsToGlyphPaths(parts) : null;
-    const glyphPathsA = charmGlyph
-      ? charmGlyph.a
-      : synthParts
-        ? synthParts.a
-        : polygonsToGlyphPaths(polysA);
-    const glyphPathsB = charmGlyph
-      ? charmGlyph.b
-      : synthParts
-        ? synthParts.b
-        : polygonsToGlyphPaths(polysB);
-    const previewDataUrl = rendererRef.current?.capturePng() || undefined;
-
-    const baseName = FORM_DISPLAY_NAMES[formId] || 'Custom Signal';
-    const signalName =
-      formId === 'charms'
-        ? charmMode === 'cycle'
-          ? 'Hardware Tokens'
-          : CHARM_META[charmMode].name
-        : formId === 'custom-grid'
-          ? `${grid.mode.toUpperCase()} Sculpt`
-          : formId === 'custom-svg'
-            ? 'SVG Signal'
-            : baseName;
-
-    commitSignalToKit(
-      {
-        name: signalName,
-        formId,
-        glyphPathsA: glyphPathsA.length
-          ? glyphPathsA
-          : ['M12 3.8 L20.2 12 L12 20.2 L3.8 12 Z'],
-        glyphPathsB,
-        previewDataUrl,
-        behavior: motion.behavior
-      },
-      true
-    );
-  }, [partsActive, parts, formId, charmMode, polysA, polysB, grid.mode, motion.behavior, commitSignalToKit]);
-
   const activeZoomPct =
     studio === 'signals'
       ? signalsZoomPct
@@ -343,8 +297,8 @@ const DetentShell: React.FC = () => {
   const activePanMode = studio === 'signals' ? signalsPanMode : kitPanMode;
 
   return (
-    <div className="relative w-screen h-dvh overflow-hidden select-none">
-      {/* Top Bar: Brand + Signals | UI Kit Switcher + Centered 4-Step Flow + Theme */}
+    <div className="relative w-screen h-dvh overflow-hidden">
+      {/* Top Bar: Focused DETENT Signals Brand + Centered 4-Step Flow + Backdrop + Reset */}
       <TopBar onResetCamera={handleResetView} />
 
       {/* STUDIO 1: DETENT SIGNALS (Hidden 3D Graphic Engine + Composable Parts + 2D Grid + 6-State Signals) */}
@@ -374,7 +328,7 @@ const DetentShell: React.FC = () => {
                 >
                   <div className="text-sm font-semibold">WebGL2 Viewport Unavailable</div>
                   <p className="text-xs" style={{ color: 'var(--st-muted)' }}>
-                    {webglError}. Switch to <strong>UI Kit</strong> for zero-WebGL DOM components.
+                    {webglError}. Try refreshing or enabling hardware acceleration.
                   </p>
                 </div>
               </div>
@@ -388,7 +342,6 @@ const DetentShell: React.FC = () => {
             builtGrid={builtGrid}
             polysA={polysA}
             polysB={polysB}
-            onWearInKit={handleWearInKit}
             onCapturePng={handleCapturePng}
             onRecordWebm={handleRecordWebm}
           />

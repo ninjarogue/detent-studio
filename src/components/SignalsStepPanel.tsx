@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Check, Copy, Download, Sparkles, Undo2, X, Video, Wand2 } from 'lucide-react';
+import { Check, Copy, Download, Sparkles, Undo2, X, Video, Wand2 } from 'lucide-react';
 import { useDetent } from '../core/store';
 import { CURATED_FINISHES, computeRuntimeBudget } from '../core/finishes';
 import { CURATED_PALETTES } from '../core/palettes';
@@ -90,7 +90,6 @@ interface SignalsStepPanelProps {
   builtGrid: GridBuildResult;
   polysA: [number, number][][];
   polysB: [number, number][][];
-  onWearInKit: () => void;
   onCapturePng: () => string;
   onRecordWebm: () => Promise<Blob | null>;
 }
@@ -99,7 +98,6 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
   builtGrid,
   polysA,
   polysB,
-  onWearInKit,
   onCapturePng,
   onRecordWebm
 }) => {
@@ -108,6 +106,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
     backdrop,
     setBackdrop,
     panelOpen,
+    setPanelOpen,
     signalsStep,
     setSignalsStep,
     formId,
@@ -266,10 +265,60 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
 
   return (
     <aside
-      className={`step-panel fixed top-16 left-3.5 z-20 w-[294px] max-h-[calc(100dvh-146px)] hud-glass rounded-2xl p-3.5 flex flex-col gap-3 overflow-hidden ${
+      className={`step-panel fixed hud-sheet-mobile z-30 md:z-20 w-auto md:w-[294px] max-h-[52dvh] md:max-h-[calc(100dvh-146px)] hud-glass rounded-3xl md:rounded-2xl p-3.5 flex flex-col gap-2.5 md:gap-3 overflow-hidden ${
         panelOpen ? '' : 'panel-hidden'
       }`}
     >
+      {/* Mobile-only Bottom Sheet Grabber + 4-Step Tabs + Close Button */}
+      <div className="md:hidden shrink-0 space-y-2 pb-1.5 border-b" style={{ borderColor: 'var(--st-rim)' }}>
+        <div className="flex justify-center">
+          <span
+            className="drag-handle w-9 h-1 rounded-full block"
+            style={{ background: 'var(--st-rim-bright)' }}
+            onClick={() => setPanelOpen(false)}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-1.5">
+          <div
+            className="flex-1 grid grid-cols-4 gap-0.5 p-0.5 rounded-full"
+            style={{ background: 'var(--st-subtle)' }}
+            role="tablist"
+            aria-label="Creation steps"
+          >
+            {STEP_ORDER.map((stepId) => {
+              const on = signalsStep === stepId;
+              return (
+                <button
+                  key={stepId}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  data-mobile-step={stepId}
+                  onClick={() => setSignalsStep(stepId)}
+                  className="tactile h-7 rounded-full text-[11px] font-medium cursor-pointer truncate px-1"
+                  style={{
+                    backgroundColor: on ? 'var(--st-accent)' : 'transparent',
+                    color: on ? 'var(--st-accent-ink)' : 'var(--st-muted)'
+                  }}
+                >
+                  {STEP_LABELS[stepId]}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            id="btn-close-sheet"
+            onClick={() => setPanelOpen(false)}
+            className="tactile tactile-subtle w-8 h-8 rounded-full flex items-center justify-center cursor-pointer shrink-0"
+            style={{ background: 'var(--st-subtle)', color: 'var(--st-ink)' }}
+            aria-label="Close panel"
+          >
+            <X size={14} strokeWidth={2} />
+          </button>
+        </div>
+      </div>
+
       <div className="overflow-y-auto hud-scroll space-y-3 pr-0.5 flex-1">
         {/* STEP 1: SHAPE (Aperture Iris | Chrono Dial | Hardware Tokens | 2D Grid | AI/SVG) */}
         {signalsStep === 'shape' && (
@@ -586,11 +635,12 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                   <div className="flex gap-1.5">
                     <input
                       type="text"
+                      enterKeyHint="go"
                       value={aiShapePrompt}
                       onChange={(e) => setAiShapePrompt(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleAiShape()}
                       placeholder="e.g. brutalist lightning bolt…"
-                      className="flex-1 min-w-0 h-8 px-2.5 rounded-lg text-xs outline-none"
+                      className="flex-1 min-w-0 h-9 md:h-8 px-2.5 rounded-lg text-xs outline-none"
                       style={{
                         background: 'var(--st-subtle)',
                         border: '1px solid var(--st-rim)',
@@ -601,7 +651,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                       type="button"
                       disabled={aiBusy}
                       onClick={handleAiShape}
-                      className="tactile h-8 px-2.5 rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1 shrink-0"
+                      className="tactile h-9 md:h-8 px-3 md:px-2.5 rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1 shrink-0"
                       style={{ background: 'var(--st-accent)', color: 'var(--st-accent-ink)' }}
                     >
                       <Wand2 size={12} />
@@ -715,41 +765,29 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
           </div>
         )}
 
-        {/* STEP 4: MAGIC HANDOFF TO UI KIT + EXPORTS + SPECIMEN CARD */}
+        {/* STEP 4: EXPORTS & SPECIMEN CARD */}
         {signalsStep === 'export' && (
           <div className="space-y-2.5">
             <div>
-              <h2 className="text-sm font-semibold tracking-tight">Ship Signal</h2>
+              <h2 className="text-sm font-semibold tracking-tight">Export Signal</h2>
               <p className="text-xs mt-0.5" style={{ color: 'var(--st-muted)' }}>
-                Carry your Finish &amp; Signal straight into UI Kit, or export locally.
+                Save your loading signal as an animated SVG, WebM loop, PNG, or specimen card.
               </p>
             </div>
-
-            {/* THE MAGIC BRIDGE: Studio 1 -> Studio 2! */}
-            <button
-              type="button"
-              id="btn-wear-in-kit"
-              onClick={onWearInKit}
-              className="tactile w-full py-2.5 px-3 rounded-xl text-xs font-semibold cursor-pointer flex items-center justify-between"
-              style={{ background: 'var(--st-accent)', color: 'var(--st-accent-ink)' }}
-            >
-              <span>Wear in UI Kit Studio</span>
-              <ArrowRight size={14} />
-            </button>
 
             <button
               type="button"
               id="btn-sig-specimen"
               disabled={makingCard}
               onClick={handleDownloadSpecimen}
-              className="tactile tactile-subtle w-full py-2 px-3 rounded-xl text-xs font-medium cursor-pointer flex items-center justify-between"
-              style={{ border: '1px solid var(--st-rim-bright)', color: 'var(--st-ink)' }}
+              className="tactile w-full py-2.5 px-3 rounded-xl text-xs font-semibold cursor-pointer flex items-center justify-between"
+              style={{ background: 'var(--st-accent)', color: 'var(--st-accent-ink)' }}
             >
               <span className="flex items-center gap-1.5">
                 <Sparkles size={13} />
                 {makingCard ? 'Rendering Card…' : 'Download Specimen Card'}
               </span>
-              <span className="font-mono text-[11px]" style={{ color: 'var(--st-muted)' }}>1200×630</span>
+              <span className="font-mono text-[11px] opacity-75">1200×630</span>
             </button>
 
             <div className="grid grid-cols-2 gap-1.5 pt-1">

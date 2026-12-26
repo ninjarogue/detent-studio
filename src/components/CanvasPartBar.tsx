@@ -18,11 +18,11 @@ export const CanvasPartBar: React.FC = () => {
   const hoveredPart = parts.find((p) => p.id === hoveredPartId) || null;
 
   return (
-    <div className="pointer-events-none fixed top-16 left-0 right-0 z-20 flex justify-center px-3">
+    <div className="pointer-events-none fixed hud-part-bar left-0 right-0 z-20 flex justify-center px-3">
       {selectedPart ? (
         <div
           id="canvas-pick-bar"
-          className="pointer-events-auto hud-glass rounded-full px-2.5 py-1.5 flex items-center gap-1.5 text-xs"
+          className="pointer-events-auto hud-glass rounded-full px-2.5 py-1.5 flex items-center gap-1.5 text-xs max-w-full overflow-x-auto hud-scroll hud-rail"
         >
           <span
             className="w-2 h-2 rounded-full shrink-0"

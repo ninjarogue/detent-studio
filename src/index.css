@@ -6,7 +6,7 @@
   --st-bg: #090a0d;
   --st-bg-grad: radial-gradient(circle at 50% 50%, #141722 0%, #0a0c10 60%, #06070a 100%);
   --st-dot: rgba(255, 255, 255, 0.048);
-  --st-glass: rgba(15, 17, 23, 0.80);
+  --st-glass: rgba(15, 17, 23, 0.84);
   --st-rim: rgba(255, 255, 255, 0.10);
   --st-rim-bright: rgba(255, 255, 255, 0.22);
   --st-ink: #f4f5f8;
@@ -26,7 +26,7 @@ body.studio-light {
   --st-bg: #f2f1ec;
   --st-bg-grad: radial-gradient(circle at 50% 50%, #ffffff 0%, #f2f1ec 62%, #e6e4dc 100%);
   --st-dot: rgba(15, 23, 42, 0.072);
-  --st-glass: rgba(255, 255, 255, 0.84);
+  --st-glass: rgba(255, 255, 255, 0.86);
   --st-rim: rgba(15, 23, 42, 0.09);
   --st-rim-bright: rgba(15, 23, 42, 0.20);
   --st-ink: #111318;
@@ -49,7 +49,7 @@ body.studio-tinted {
     var(--st-tint-bg, #e8e4f8) 64%,
     color-mix(in srgb, var(--st-tint-bg, #e8e4f8) 84%, var(--st-tint-accent, #df85c4) 16%) 100%
   );
-  --st-glass: rgba(255, 255, 255, 0.76);
+  --st-glass: rgba(255, 255, 255, 0.80);
   --st-rim: color-mix(in srgb, var(--st-tint-ink, #342254) 12%, transparent);
   --st-rim-bright: color-mix(in srgb, var(--st-tint-ink, #342254) 24%, transparent);
   --st-ink: var(--st-tint-ink, #1f1735);
@@ -59,7 +59,12 @@ body.studio-tinted {
 
 * {
   box-sizing: border-box;
+}
+
+html {
   -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
 }
 
 html, body, #root {
@@ -67,12 +72,31 @@ html, body, #root {
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--st-bg);
   color: var(--st-ink);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Native-feel controls: eliminate 300ms tap delay and long-press label selection on UI controls only */
+button, a, [role="button"], .tactile, .optic-slider, .drag-handle {
+  touch-action: manipulation;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Prevent iOS Safari auto-zoom on form fields for touch pointers without disabling accessibility zoom */
+@media (pointer: coarse) {
+  input[type="text"],
+  input[type="search"],
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
 }
 
 .stage-root,
@@ -107,28 +131,86 @@ html, body, #root {
 .tactile:active {
   transform: scale(0.97);
 }
-.tactile-subtle:hover {
-  background: var(--st-subtle-hover);
+
+/* Gate hover styling to fine-pointer hover devices so taps never stick on phones */
+@media (hover: hover) and (pointer: fine) {
+  .tactile-subtle:hover {
+    background: var(--st-subtle-hover);
+  }
 }
 
+/* Step panel: slide-up native bottom sheet on phones (<768px), floating left drawer on desktop */
 .step-panel {
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
 }
 .step-panel.panel-hidden {
-  transform: translateX(-18px);
+  transform: translateY(calc(100% + 28px));
   opacity: 0;
   pointer-events: none;
+}
+@media (min-width: 768px) {
+  .step-panel.panel-hidden {
+    transform: translateX(-18px);
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+/* Safe-area-aware floating HUD anchors */
+.hud-top-bar {
+  top: calc(0.75rem + env(safe-area-inset-top, 0px));
+  left: calc(0.75rem + env(safe-area-inset-left, 0px));
+  right: calc(0.75rem + env(safe-area-inset-right, 0px));
+}
+.hud-bottom-dock {
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  left: calc(0.75rem + env(safe-area-inset-left, 0px));
+  right: calc(0.75rem + env(safe-area-inset-right, 0px));
+}
+.hud-part-bar {
+  top: calc(3.75rem + env(safe-area-inset-top, 0px));
+}
+.hud-sheet-mobile {
+  left: calc(0.625rem + env(safe-area-inset-left, 0px));
+  right: calc(0.625rem + env(safe-area-inset-right, 0px));
+  bottom: calc(0.625rem + env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 768px) {
+  .hud-top-bar {
+    top: 0.875rem;
+    left: 0.875rem;
+    right: 0.875rem;
+  }
+  .hud-bottom-dock {
+    bottom: 0.875rem;
+    left: 0.875rem;
+    right: 0.875rem;
+  }
+  .hud-part-bar {
+    top: 4rem;
+  }
+  .hud-sheet-mobile {
+    top: 4rem;
+    left: 0.875rem;
+    right: auto;
+    bottom: auto;
+  }
 }
 
 .optic-slider {
   position: relative;
-  height: 28px;
+  height: 32px;
   border-radius: 10px;
   background: var(--st-subtle);
   border: 1px solid var(--st-rim);
   overflow: hidden;
   cursor: ew-resize;
   touch-action: none;
+}
+@media (min-width: 768px) {
+  .optic-slider {
+    height: 28px;
+  }
 }
 .optic-slider-fill {
   position: absolute;
@@ -153,11 +235,20 @@ html, body, #root {
   scrollbar-width: none;
   -ms-overflow-style: none;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 .hud-scroll::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
+}
+
+.hud-rail {
+  touch-action: pan-x;
+  scroll-snap-type: x proximity;
+}
+.hud-rail > * {
+  scroll-snap-align: center;
 }
 
 .color-chip { position: relative; overflow: hidden; }

@@ -30,6 +30,7 @@ export interface RenderSceneInput {
   dark: boolean;
   paused: boolean;
   panelBias: number;
+  sheetLift?: number;
   parts?: ScenePart[];
   selectedPartId?: string | null;
   hoveredPartId?: string | null;
@@ -1127,6 +1128,7 @@ export class DetentWebGLRenderer {
   private lastAgentState: AgentState = 'idle';
   private successAge = 99;
   private curPanelBias = 0;
+  private curSheetLift = 0;
   private resizeObs: ResizeObserver | null = null;
   private disposed = false;
 
@@ -1260,10 +1262,15 @@ export class DetentWebGLRenderer {
     }
   }
 
+  private getPortraitDistScale(): number {
+    const aspect = this.rtWidth / Math.max(1, this.rtHeight);
+    return aspect < 0.92 ? 0.92 / Math.max(0.42, aspect) : 1.0;
+  }
+
   private panByPixels(dx: number, dy: number): void {
     const rect = this.canvas.getBoundingClientRect();
     const h = Math.max(1, rect.height || this.canvas.clientHeight || 600);
-    const visH = 2 * this.camDistTarget * Math.tan(((34 * Math.PI) / 180) * 0.5);
+    const visH = 2 * this.camDistTarget * this.getPortraitDistScale() * Math.tan(((34 * Math.PI) / 180) * 0.5);
     const scale = visH / h;
     this.camPanXTarget = Math.max(-12, Math.min(12, this.camPanXTarget + dx * scale));
     this.camPanYTarget = Math.max(-12, Math.min(12, this.camPanYTarget - dy * scale));
@@ -1836,7 +1843,7 @@ export class DetentWebGLRenderer {
     this.ensureRenderTargets();
 
     const gl = this.gl;
-    const { formId, finish, palette, motion, dark, paused, panelBias } = this.scene;
+    const { formId, finish, palette, motion, dark, paused, panelBias, sheetLift } = this.scene;
 
     // Camera inertia, screen-space pan & exponential zoom damping
     if (!this.dragging) {
@@ -1852,6 +1859,7 @@ export class DetentWebGLRenderer {
     this.camPanX += (this.camPanXTarget - this.camPanX) * panAlpha;
     this.camPanY += (this.camPanYTarget - this.camPanY) * panAlpha;
     this.curPanelBias += (panelBias - this.curPanelBias) * Math.min(1, Math.max(dt, 0.016) * 12);
+    this.curSheetLift += ((sheetLift ?? 0) - this.curSheetLift) * Math.min(1, Math.max(dt, 0.016) * 11);
 
     // 6-State Agent Signal target dynamics
     let tgtSpeed = 1.0;
@@ -1985,9 +1993,12 @@ export class DetentWebGLRenderer {
     }
 
     const aspect = this.rtWidth / Math.max(1, this.rtHeight);
+    const sheetZoomOut = 1 + this.curSheetLift * 0.34;
+    const effectiveDist = this.camDist * this.getPortraitDistScale() * sheetZoomOut;
+    const sheetYOffset = this.curSheetLift * effectiveDist * 0.145;
     const proj = mat4Perspective((34 * Math.PI) / 180, aspect, 0.2, 60.0, this.curPanelBias);
     const view = mat4Multiply(
-      mat4Translate(this.camPanX, this.camPanY + extraLift, -this.camDist),
+      mat4Translate(this.camPanX, this.camPanY + extraLift + sheetYOffset, -effectiveDist),
       mat4Multiply(mat4RotateX(this.camPitch), mat4RotateY(this.camYaw))
     );
 
@@ -2005,8 +2016,8 @@ export class DetentWebGLRenderer {
     const lz = 0.72;
     const lLen = Math.hypot(lx, ly, lz);
 
-    const depthNear = Math.max(0.5, this.camDist - 2.6);
-    const depthFar = this.camDist + 2.6;
+    const depthNear = Math.max(0.5, effectiveDist - 2.6);
+    const depthFar = effectiveDist + 2.6;
 
     // ------------------------------------------------------------------------
     // PASS 1: MRT Opaque Geometry Pass (BLEND strictly disabled!)

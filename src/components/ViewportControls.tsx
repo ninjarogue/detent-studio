@@ -22,7 +22,7 @@ export const ViewportControls: React.FC<ViewportControlsProps> = ({
 }) => {
   return (
     <div
-      className="pointer-events-auto fixed bottom-4 right-4 z-20 flex items-center gap-0.5 p-1 rounded-full hud-glass"
+      className="pointer-events-auto fixed bottom-3.5 right-3.5 z-20 hidden md:flex items-center gap-0.5 p-1 rounded-full hud-glass"
       aria-label="Canvas zoom and pan controls"
     >
       {/* Orbit/Interact vs Pan Hand Toggle */}

@@ -194,8 +194,14 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const dark = backdrop === 'dark';
   const setDark = useCallback((v: boolean) => setBackdrop(v ? 'dark' : 'light'), []);
 
-  const [studio, setStudio] = useState<StudioId>('signals');
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [studio, setStudio] = useState<StudioId>(() =>
+    typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/kit'
+      ? 'kit'
+      : 'signals'
+  );
+  const [panelOpen, setPanelOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
 
   const [signalsStep, setSignalsStep] = useState<SignalsStep>('shape');
   const [kitStep, setKitStep] = useState<KitStep>('element');
@@ -241,7 +247,18 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     root.setProperty('--st-tint-bg', palette.bg || palette.c1);
     root.setProperty('--st-tint-accent', palette.c2);
     root.setProperty('--st-tint-ink', palette.c3);
-  }, [palette]);
+
+    // Keep mobile browser status bar / chrome seamlessly matched to the canvas backdrop
+    const themeColor =
+      backdrop === 'dark' ? '#090a0d' : backdrop === 'light' ? '#f2f1ec' : palette.bg || palette.c1;
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      document.head.appendChild(meta);
+    }
+    meta.content = themeColor;
+  }, [backdrop, palette]);
 
   useEffect(() => {
     try {
