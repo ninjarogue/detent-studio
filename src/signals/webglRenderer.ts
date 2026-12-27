@@ -100,6 +100,7 @@ uniform float uScalePulse;
 out vec3 vViewPos;
 out vec3 vViewNorm;
 out vec3 vLocalPos;
+out vec3 vLocalNorm;
 out float vPhase;
 out float vLinearDepth;
 
@@ -128,6 +129,7 @@ void main() {
   vViewPos = viewPos.xyz;
   vViewNorm = normalize(uNormalMat * n);
   vLocalPos = aPos;
+  vLocalNorm = normalize(aNorm);
   vPhase = aPhase;
   vLinearDepth = -viewPos.z;
 
@@ -141,15 +143,18 @@ precision highp float;
 in vec3 vViewPos;
 in vec3 vViewNorm;
 in vec3 vLocalPos;
+in vec3 vLocalNorm;
 in float vPhase;
 in float vLinearDepth;
 
 uniform int uBase;
+uniform int uScreen;
 uniform int uGroup;
 uniform vec3 uC1;
 uniform vec3 uC2;
 uniform vec3 uC3;
 uniform vec3 uLightDir;
+uniform float uDensity;
 uniform float uEdge;
 uniform float uContrast;
 uniform float uGrain;
@@ -167,6 +172,18 @@ float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
+}
+
+float luma3(vec3 c) {
+  return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+float bayer4Geom(ivec2 p) {
+  int x = p.x & 3;
+  int y = p.y & 3;
+  int z = x ^ y;
+  int v = ((z & 1) << 3) | ((y & 1) << 2) | (z & 2) | ((y >> 1) & 1);
+  return (float(v) + 0.5) / 16.0;
 }
 
 float valueNoise2(vec2 p) {
@@ -334,7 +351,210 @@ void main() {
   }
 
   col = clamp(col, 0.0, 1.0);
-  outCol = vec4(col, 1.0);
+  vec4 finalOut = vec4(col, 1.0);
+
+  // ==========================================================================
+  // Object-Locked 3D Triplanar Matrix & Solid-Matrix Surface Shading
+  // Dots, tiles, perforations, and blocks stay 100% locked to the 3D object
+  // as it spins, tilts, zooms, and orbits — zero screen-door swimming!
+  // ==========================================================================
+  if (uScreen == 2 || uScreen == 4 || (uScreen >= 8 && uScreen <= 15)) {
+    vec3 ln = normalize(vLocalNorm);
+    vec3 an = abs(ln);
+    bool isFrontBack = (an.z >= an.x && an.z >= an.y);
+
+    vec2 surfPos;
+    if (isFrontBack) {
+      surfPos = vLocalPos.xy;
+    } else {
+      // Exact wall-tangent coordinate eliminates stretching on 45-deg diagonal & curved side walls!
+      vec2 wallN = normalize(ln.xy + vec2(1e-5, 0.0));
+      vec2 wallT = vec2(-wallN.y, wallN.x);
+      surfPos = vec2(dot(vLocalPos.xy, wallT), vLocalPos.z);
+    }
+
+    float densT = clamp((uDensity - 20.0) / 72.0, 0.0, 1.0);
+    float objFreq = mix(8.5, 31.0, densT);
+
+    // Seamless fwidth from continuous vLocalPos prevents 1px seam spikes on bevels
+    vec3 dfp = fwidth(vLocalPos) * objFreq;
+    float pxSpan = isFrontBack
+      ? max(dfp.x, dfp.y)
+      : max(length(dfp.xy), dfp.z);
+    float aa = clamp(pxSpan * 0.65, 0.024, 0.28);
+    float moireFade = smoothstep(0.75, 1.55, pxSpan);
+
+    if (uScreen == 4 || (uScreen >= 8 && uScreen <= 13)) {
+      // Discrete Matrix Surfaces (LED Matrix, Pixel OLED, Hex, VFD, Plus, Block, Braille)
+      vec2 gridScale = vec2(objFreq);
+      if (uScreen == 10) {
+        gridScale = vec2(objFreq * 0.62, objFreq * 1.38);
+      } else if (uScreen == 13) {
+        gridScale = vec2(objFreq * 0.84, objFreq * 0.52);
+      }
+
+      vec2 cellLocal = vec2(0.0);
+      float hexMetric = 0.0;
+
+      if (uScreen == 9) {
+        // Exact pointy-top hexagonal lattice centered at (0, 0)
+        vec2 pHex = surfPos * (objFreq * 0.86);
+        vec2 rHex = vec2(1.0, 1.7320508);
+        vec2 hHalf = rHex * 0.5;
+        vec2 aHex = mod(pHex + hHalf, rHex) - hHalf;
+        vec2 bHex = mod(pHex, rHex) - hHalf;
+        vec2 gv = (dot(aHex, aHex) < dot(bHex, bHex)) ? aHex : bHex;
+        cellLocal = gv;
+        vec2 ap = abs(gv);
+        hexMetric = max(ap.x, dot(ap, vec2(0.5, 0.8660254)));
+      } else {
+        vec2 gCoord = surfPos * gridScale + vec2(0.5);
+        cellLocal = fract(gCoord) - 0.5;
+      }
+
+      float cLum = clamp((luma3(col) - 0.46) * uContrast + 0.54, 0.0, 1.0);
+      float ledOn = smoothstep(0.06, 0.88, cLum);
+      float litMask = 0.0;
+      float socketMask = 0.0;
+      float dome = 0.0;
+
+      if (uScreen == 4) {
+        // 4: Classic Circular OLED LED Matrix (locked to 3D surface)
+        float dist = length(cellLocal);
+        float diodeR = mix(0.19, 0.405, ledOn);
+        litMask = 1.0 - smoothstep(diodeR - aa, diodeR + aa * 0.85, dist);
+        socketMask = 1.0 - smoothstep(0.36 - aa * 0.5, 0.43 + aa * 0.5, dist);
+        dome = exp(-dot(cellLocal - vec2(-0.07, 0.08), cellLocal - vec2(-0.07, 0.08)) * 42.0);
+      } else if (uScreen == 8) {
+        // 8: Pixel OLED (dense rounded-square micro-tiles)
+        float tileH = mix(0.26, 0.45, ledOn);
+        float rad = 0.095;
+        vec2 q = abs(cellLocal) - vec2(max(0.02, tileH - rad));
+        float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+        litMask = 1.0 - smoothstep(-aa, aa, sd);
+        vec2 qs = abs(cellLocal) - vec2(0.36);
+        float sds = length(max(qs, 0.0)) + min(max(qs.x, qs.y), 0.0) - 0.08;
+        socketMask = 1.0 - smoothstep(-aa, aa, sds);
+        dome = smoothstep(0.35, -0.35, cellLocal.x - cellLocal.y) * 0.55;
+      } else if (uScreen == 9) {
+        // 9: Hex Honeycomb Matrix
+        float hexR = mix(0.23, 0.44, ledOn);
+        litMask = 1.0 - smoothstep(hexR - aa, hexR + aa * 0.85, hexMetric);
+        socketMask = 1.0 - smoothstep(0.41 - aa * 0.5, 0.46 + aa * 0.5, hexMetric);
+        dome = smoothstep(0.32, -0.32, cellLocal.x - cellLocal.y) * 0.50;
+      } else if (uScreen == 10) {
+        // 10: VFD Horizontal Segmented Light Bars
+        vec2 barSize = vec2(mix(0.34, 0.435, ledOn), mix(0.16, 0.35, ledOn));
+        vec2 qb = abs(cellLocal) - max(barSize - vec2(0.06), vec2(0.01));
+        float sdb = length(max(qb, 0.0)) + min(max(qb.x, qb.y), 0.0) - 0.06;
+        litMask = 1.0 - smoothstep(-aa, aa, sdb);
+        vec2 qbs = abs(cellLocal) - vec2(0.38, 0.28);
+        float sdbs = length(max(qbs, 0.0)) + min(max(qbs.x, qbs.y), 0.0) - 0.05;
+        socketMask = 1.0 - smoothstep(-aa, aa, sdbs);
+        dome = exp(-cellLocal.y * cellLocal.y * 36.0) * 0.65;
+      } else if (uScreen == 11) {
+        // 11: Plus Reticle (+ crosshair micro-diode matrix)
+        float armLen = mix(0.18, 0.43, ledOn);
+        float armThk = mix(0.068, 0.135, ledOn);
+        float dH = max(abs(cellLocal.x) - armLen, abs(cellLocal.y) - armThk);
+        float dV = max(abs(cellLocal.y) - armLen, abs(cellLocal.x) - armThk);
+        float dCross = min(dH, dV);
+        litMask = 1.0 - smoothstep(-aa, aa, dCross);
+        socketMask = 1.0 - smoothstep(0.38 - aa * 0.5, 0.45 + aa * 0.5, max(abs(cellLocal.x), abs(cellLocal.y)));
+        dome = exp(-dot(cellLocal, cellLocal) * 28.0) * 0.55;
+      } else if (uScreen == 12) {
+        // 12: OpenCode/TUI Block Shade (4-tier stepped density blocks)
+        float tier = floor(clamp(cLum * 3.99, 0.0, 3.0));
+        float bHalf = (tier < 0.5) ? 0.17 : (tier < 1.5) ? 0.28 : (tier < 2.5) ? 0.39 : 0.465;
+        float sdBox = max(abs(cellLocal.x), abs(cellLocal.y)) - bHalf;
+        if (tier < 0.5) {
+          float innerCut = max(abs(cellLocal.x), abs(cellLocal.y)) - 0.07;
+          litMask = (1.0 - smoothstep(-aa, aa, sdBox)) * smoothstep(-aa, aa, innerCut);
+        } else {
+          litMask = 1.0 - smoothstep(-aa, aa, sdBox);
+        }
+        socketMask = 1.0 - smoothstep(0.42 - aa * 0.5, 0.47 + aa * 0.5, max(abs(cellLocal.x), abs(cellLocal.y)));
+        dome = (tier >= 2.5) ? smoothstep(0.35, -0.35, cellLocal.x - cellLocal.y) * 0.38 : 0.15;
+      } else if (uScreen == 13) {
+        // 13: OpenCode/Terminal 2x4 Braille Sub-Dot Matrix
+        vec2 uv01 = cellLocal + 0.5;
+        vec2 subGrid = vec2(2.0, 4.0);
+        vec2 pinCell = floor(uv01 * subGrid);
+        vec2 pinLocal = fract(uv01 * subGrid) - 0.5;
+        int pxI = int(clamp(pinCell.x, 0.0, 1.0));
+        int pyI = int(clamp(pinCell.y, 0.0, 3.0));
+        int pinIdx = pyI * 2 + pxI;
+        float pinRank = 0.0;
+        if (pinIdx == 0) pinRank = 0.08;
+        else if (pinIdx == 7) pinRank = 0.18;
+        else if (pinIdx == 3) pinRank = 0.30;
+        else if (pinIdx == 4) pinRank = 0.42;
+        else if (pinIdx == 1) pinRank = 0.54;
+        else if (pinIdx == 6) pinRank = 0.66;
+        else if (pinIdx == 2) pinRank = 0.78;
+        else pinRank = 0.88;
+        float pinDist = length(pinLocal * vec2(1.0, 0.92));
+        float pinActive = step(pinRank, cLum);
+        float pAA = clamp(aa * 2.0, 0.04, 0.32);
+        litMask = pinActive * (1.0 - smoothstep(0.31 - pAA, 0.34 + pAA, pinDist));
+        socketMask = (1.0 - pinActive) * (1.0 - smoothstep(0.24 - pAA, 0.28 + pAA, pinDist));
+        dome = exp(-pinDist * pinDist * 16.0) * 0.45 * pinActive;
+      }
+
+      // Smoothly filter ultra-steep grazing edges so 3D rotation never moire-flickers
+      litMask = mix(litMask, clamp(0.26 + ledOn * 0.54, 0.0, 1.0), moireFade);
+
+      vec3 socketCol = mix(uC3, vec3(0.03, 0.035, 0.05), 0.78);
+      vec3 diodeCol = mix(col, mix(uC1, uC2, 0.28), 0.22) * (1.02 + 0.40 * ledOn);
+      diodeCol += uC1 * dome * 0.28 * max(0.35, ledOn);
+
+      vec3 mRgb = vec3(0.0);
+      float mA = 0.0;
+      if (litMask > 0.005) {
+        mRgb = clamp(diodeCol, 0.0, 1.0);
+        mA = litMask;
+      } else if (socketMask > 0.005 && uBase != 2) {
+        mRgb = socketCol;
+        mA = socketMask * (uDark > 0.5 ? 0.20 : 0.44);
+      }
+      finalOut = vec4(mRgb, clamp(mA, 0.0, 1.0));
+    } else if (uScreen == 2) {
+      // 2: Object-Locked 4x4 Bayer Ordered Dither
+      float lum = clamp((luma3(col) - 0.5) * uContrast + 0.5, 0.0, 1.0);
+      ivec2 bCell = ivec2(floor(surfPos * objFreq * 2.15 + 1024.0));
+      float thr = bayer4Geom(bCell);
+      float lvl = lum + (thr - 0.5) * 0.88;
+      vec3 bRgb = (lvl > 0.66)
+        ? uC1
+        : (lvl > 0.33 ? ((lum > 0.42 && luma3(col) > 0.42) ? mix(col, uC2, 0.35) : uC2) : uC3);
+      finalOut = vec4(mix(bRgb, col, moireFade * 0.65), 1.0);
+    } else if (uScreen == 14) {
+      // 14: Perf Solid — solid 3D machined body precision-punched with object-locked Braun perforations!
+      float lum = clamp((luma3(col) - 0.5) * uContrast + 0.5, 0.0, 1.0);
+      vec2 pfLocal = fract(surfPos * objFreq + vec2(0.5)) - 0.5;
+      float pfDist = length(pfLocal);
+      float holeR = mix(0.285, 0.155, lum);
+      float holeMask = (1.0 - smoothstep(holeR - aa, holeR + aa * 0.85, pfDist)) * (1.0 - moireFade * 0.75);
+      float rimGlint = (1.0 - smoothstep(holeR - 0.02, holeR + 0.09 + aa * 0.4, length(pfLocal - vec2(0.05, -0.05)))) * (1.0 - holeMask);
+      vec3 solidBody = mix(col, mix(uC1, uC2, 0.25), 0.12);
+      vec3 holeInk = mix(uC3, vec3(0.02, 0.025, 0.035), 0.65);
+      finalOut = vec4(mix(solidBody + uC1 * rimGlint * 0.16, holeInk, holeMask * 0.92), 1.0);
+    } else if (uScreen == 15) {
+      // 15: Tile Monolith — solid 3D body etched into object-locked beveled micro-squares!
+      vec2 tCoord = surfPos * (objFreq * 0.90) + vec2(0.5);
+      vec2 tIdx = floor(tCoord);
+      vec2 tLocal = fract(tCoord) - 0.5;
+      float tileVar = (hash12(tIdx) - 0.5) * 0.08;
+      vec3 tileTone = clamp(col + vec3(tileVar), 0.0, 1.0);
+      float seamEdge = max(abs(tLocal.x), abs(tLocal.y));
+      float seamMask = smoothstep(0.415 - aa * 0.45, 0.475 + aa * 0.45, seamEdge) * (1.0 - moireFade * 0.72);
+      float bevelHi = (smoothstep(0.32, 0.41, -tLocal.x) + smoothstep(0.32, 0.41, tLocal.y)) * (1.0 - moireFade);
+      vec3 seamInk = mix(uC3, vec3(0.02, 0.025, 0.04), 0.58);
+      finalOut = vec4(mix(tileTone + uC1 * clamp(bevelHi, 0.0, 1.0) * 0.10, seamInk, seamMask * 0.78), 1.0);
+    }
+  }
+
+  outCol = vec4(clamp(finalOut.rgb, 0.0, 1.0), clamp(finalOut.a, 0.0, 1.0));
   outND = vec4(N * 0.5 + 0.5, depthT);
 }
 `;
@@ -416,25 +636,25 @@ vec2 rot2(vec2 p, float a) {
   return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
 }
 
-// Compute straight-alpha-safe Sobel edge from MRT normal + depth + silhouette alpha
+// Compute straight-alpha-safe Sobel edge from MRT normal + depth + exact solid geometry mask
 float computeEdge(vec2 uv, vec2 pxStep, float thickness) {
   vec2 o = pxStep * thickness;
-  vec4 cC = texture(uColTex, uv);
-  vec4 cL = texture(uColTex, uv - vec2(o.x, 0.0));
-  vec4 cR = texture(uColTex, uv + vec2(o.x, 0.0));
-  vec4 cD = texture(uColTex, uv - vec2(0.0, o.y));
-  vec4 cU = texture(uColTex, uv + vec2(0.0, o.y));
-
-  float aDiff = abs(cL.a - cR.a) + abs(cD.a - cU.a);
-  // Silhouette edge slightly outside/inside boundary
-  float silEdge = smoothstep(0.18, 0.85, aDiff);
-
-  if (cC.a < 0.25) return silEdge * 0.85;
-
+  vec4 ndC = texture(uNdTex, uv);
   vec4 ndL = texture(uNdTex, uv - vec2(o.x, 0.0));
   vec4 ndR = texture(uNdTex, uv + vec2(o.x, 0.0));
   vec4 ndD = texture(uNdTex, uv - vec2(0.0, o.y));
   vec4 ndU = texture(uNdTex, uv + vec2(0.0, o.y));
+
+  float mC = step(ndC.a, 0.994);
+  float mL = step(ndL.a, 0.994);
+  float mR = step(ndR.a, 0.994);
+  float mD = step(ndD.a, 0.994);
+  float mU = step(ndU.a, 0.994);
+
+  float aDiff = abs(mL - mR) + abs(mD - mU);
+  float silEdge = smoothstep(0.18, 0.85, aDiff);
+
+  if (mC < 0.5) return silEdge * 0.85;
 
   vec3 nDiffX = (ndL.rgb - ndR.rgb) * 2.0;
   vec3 nDiffY = (ndD.rgb - ndU.rgb) * 2.0;
@@ -498,153 +718,19 @@ void main() {
   vec3 baseCol = baseTex.rgb;
   float baseA = baseTex.a;
 
-  // Discrete straight-alpha Matrix Display paths (ZERO white bleed, exact cell sampling!)
+  // Discrete straight-alpha Object-Locked Matrix Display paths (evaluated in 3D object space in Pass 1!)
   // 4=LED Matrix, 8=Pixel OLED, 9=Hex Matrix, 10=VFD Bars, 11=Plus Reticle, 12=Block Shade, 13=Braille 2x4
   if (uScreen == 4 || (uScreen >= 8 && uScreen <= 13)) {
-    vec2 cellPitch = vec2(cellPx);
-    if (uScreen == 10) {
-      cellPitch = vec2(cellPx * 1.62, max(3.6, cellPx * 0.72));
-    } else if (uScreen == 13) {
-      cellPitch = vec2(cellPx * 1.18, cellPx * 1.92);
-    }
+    vec3 outRgb = baseCol;
+    float outA = baseA;
 
-    vec2 cellLocal = vec2(0.0);
-    vec2 cellCenterUv = vUv;
-    float hexMetric = 0.0;
-
-    if (uScreen == 9) {
-      // Exact pointy-top hexagonal lattice (honeycomb micro-LED cells)
-      float hScale = cellPx * 1.18;
-      vec2 pHex = logicalPx / hScale;
-      vec2 rHex = vec2(1.0, 1.7320508);
-      vec2 hHalf = rHex * 0.5;
-      vec2 aHex = mod(pHex, rHex) - hHalf;
-      vec2 bHex = mod(pHex - hHalf, rHex) - hHalf;
-      vec2 gv = (dot(aHex, aHex) < dot(bHex, bHex)) ? aHex : bHex;
-      vec2 hexCenterPx = (pHex - gv) * hScale;
-      cellCenterUv = clamp((hexCenterPx * uDpr) / max(uRes, vec2(1.0)), 0.0, 1.0);
-      cellLocal = gv;
-      vec2 ap = abs(gv);
-      hexMetric = max(ap.x, dot(ap, vec2(0.5, 0.8660254)));
-    } else {
-      vec2 cellIdx = floor(logicalPx / cellPitch);
-      cellLocal = fract(logicalPx / cellPitch) - 0.5;
-      cellCenterUv = clamp(((cellIdx + 0.5) * cellPitch * uDpr) / max(uRes, vec2(1.0)), 0.0, 1.0);
-    }
-
-    vec4 cellSample = texture(uColTex, cellCenterUv);
-    vec3 outRgb = vec3(0.0);
-    float outA = 0.0;
-
-    if (cellSample.a > 0.35) {
-      float cLum = clamp((luma(cellSample.rgb) - 0.46) * uContrast + 0.54, 0.0, 1.0);
-      float ledOn = smoothstep(0.06, 0.88, cLum);
-      float litMask = 0.0;
-      float socketMask = 0.0;
-      float dome = 0.0;
-
-      if (uScreen == 4) {
-        // 4: Classic Circular OLED LED Matrix (preserved!)
-        float dist = length(cellLocal);
-        float diodeR = mix(0.18, 0.41, ledOn);
-        litMask = 1.0 - smoothstep(diodeR - 0.045, diodeR + 0.032, dist);
-        socketMask = 1.0 - smoothstep(0.35, 0.42, dist);
-        dome = exp(-dot(cellLocal - vec2(-0.07, 0.08), cellLocal - vec2(-0.07, 0.08)) * 42.0);
-      } else if (uScreen == 8) {
-        // 8: Pixel OLED (dense rounded-square micro-tiles — slightly fuller/more solid!)
-        float tileH = mix(0.26, 0.455, ledOn);
-        float rad = 0.095;
-        vec2 q = abs(cellLocal) - vec2(max(0.02, tileH - rad));
-        float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
-        litMask = 1.0 - smoothstep(-0.028, 0.024, sd);
-        vec2 qs = abs(cellLocal) - vec2(0.36);
-        float sds = length(max(qs, 0.0)) + min(max(qs.x, qs.y), 0.0) - 0.08;
-        socketMask = 1.0 - smoothstep(-0.02, 0.025, sds);
-        dome = smoothstep(0.35, -0.35, cellLocal.x - cellLocal.y) * 0.55;
-      } else if (uScreen == 9) {
-        // 9: Hex Honeycomb Matrix
-        float hexR = mix(0.23, 0.445, ledOn);
-        litMask = 1.0 - smoothstep(hexR - 0.035, hexR + 0.026, hexMetric);
-        socketMask = 1.0 - smoothstep(0.41, 0.46, hexMetric);
-        dome = smoothstep(0.32, -0.32, cellLocal.x - cellLocal.y) * 0.50;
-      } else if (uScreen == 10) {
-        // 10: VFD Horizontal Segmented Light Bars
-        vec2 barSize = vec2(mix(0.34, 0.435, ledOn), mix(0.15, 0.35, ledOn));
-        vec2 qb = abs(cellLocal) - max(barSize - vec2(0.06), vec2(0.01));
-        float sdb = length(max(qb, 0.0)) + min(max(qb.x, qb.y), 0.0) - 0.06;
-        litMask = 1.0 - smoothstep(-0.025, 0.025, sdb);
-        vec2 qbs = abs(cellLocal) - vec2(0.38, 0.28);
-        float sdbs = length(max(qbs, 0.0)) + min(max(qbs.x, qbs.y), 0.0) - 0.05;
-        socketMask = 1.0 - smoothstep(-0.02, 0.025, sdbs);
-        dome = exp(-cellLocal.y * cellLocal.y * 36.0) * 0.65;
-      } else if (uScreen == 11) {
-        // 11: Plus Reticle (+ crosshair micro-diode matrix)
-        float armLen = mix(0.18, 0.43, ledOn);
-        float armThk = mix(0.065, 0.135, ledOn);
-        float dH = max(abs(cellLocal.x) - armLen, abs(cellLocal.y) - armThk);
-        float dV = max(abs(cellLocal.y) - armLen, abs(cellLocal.x) - armThk);
-        float dCross = min(dH, dV);
-        litMask = 1.0 - smoothstep(-0.022, 0.022, dCross);
-        socketMask = 1.0 - smoothstep(0.38, 0.45, max(abs(cellLocal.x), abs(cellLocal.y)));
-        dome = exp(-dot(cellLocal, cellLocal) * 28.0) * 0.55;
-      } else if (uScreen == 12) {
-        // 12: OpenCode/TUI Block Shade (4-tier stepped density blocks)
-        float tier = floor(clamp(cLum * 3.99, 0.0, 3.0));
-        float bHalf = (tier < 0.5) ? 0.16 : (tier < 1.5) ? 0.28 : (tier < 2.5) ? 0.39 : 0.465;
-        float sdBox = max(abs(cellLocal.x), abs(cellLocal.y)) - bHalf;
-        if (tier < 0.5) {
-          // Lowest shade tier: crisp hollow micro-frame
-          float innerCut = max(abs(cellLocal.x), abs(cellLocal.y)) - 0.07;
-          litMask = (1.0 - smoothstep(-0.02, 0.02, sdBox)) * smoothstep(-0.015, 0.015, innerCut);
-        } else {
-          litMask = 1.0 - smoothstep(-0.02, 0.02, sdBox);
-        }
-        socketMask = 1.0 - smoothstep(0.42, 0.47, max(abs(cellLocal.x), abs(cellLocal.y)));
-        dome = (tier >= 2.5) ? smoothstep(0.35, -0.35, cellLocal.x - cellLocal.y) * 0.38 : 0.15;
-      } else if (uScreen == 13) {
-        // 13: OpenCode/Terminal 2x4 Braille Sub-Dot Matrix
-        vec2 uv01 = cellLocal + 0.5;
-        vec2 subGrid = vec2(2.0, 4.0);
-        vec2 pinCell = floor(uv01 * subGrid);
-        vec2 pinLocal = fract(uv01 * subGrid) - 0.5;
-        int pxI = int(clamp(pinCell.x, 0.0, 1.0));
-        int pyI = int(clamp(pinCell.y, 0.0, 3.0));
-        // Ordered 8-pin fill sequence for balanced visual Braille density
-        int pinIdx = pyI * 2 + pxI;
-        float pinRank = 0.0;
-        if (pinIdx == 0) pinRank = 0.08;
-        else if (pinIdx == 7) pinRank = 0.18;
-        else if (pinIdx == 3) pinRank = 0.30;
-        else if (pinIdx == 4) pinRank = 0.42;
-        else if (pinIdx == 1) pinRank = 0.54;
-        else if (pinIdx == 6) pinRank = 0.66;
-        else if (pinIdx == 2) pinRank = 0.78;
-        else pinRank = 0.88;
-        float pinDist = length(pinLocal * vec2(1.0, 0.92));
-        float pinActive = step(pinRank, cLum);
-        litMask = pinActive * (1.0 - smoothstep(0.28, 0.37, pinDist));
-        socketMask = (1.0 - pinActive) * (1.0 - smoothstep(0.22, 0.30, pinDist));
-        dome = exp(-pinDist * pinDist * 16.0) * 0.45 * pinActive;
-      }
-
-      vec3 socketCol = mix(uC3, vec3(0.03, 0.035, 0.05), 0.78);
-      vec3 diodeCol = mix(cellSample.rgb, mix(uC1, uC2, 0.28), 0.22) * (1.02 + 0.40 * ledOn);
-      diodeCol += uC1 * dome * 0.28 * max(0.35, ledOn);
-
-      if (litMask > 0.005) {
-        outRgb = clamp(diodeCol, 0.0, 1.0);
-        outA = litMask;
-      } else if (socketMask > 0.005 && uBase != 2) {
-        outRgb = socketCol;
-        outA = socketMask * (uDark > 0.5 ? 0.20 : 0.46);
-      }
-
-      // CAD Wire highlights rim diodes cleanly
-      float eEdge = computeEdge(cellCenterUv, pxStep * uDpr, 1.25);
-      if (uBase == 2 && eEdge > 0.22 && socketMask > 0.01) {
+    // CAD Wire (Wire Matrix) ignites rim LED diodes cleanly along 3D silhouette & bevel creases
+    if (uBase == 2 && outA > 0.04) {
+      float eEdge = computeEdge(vUv, pxStep * uDpr, 1.35);
+      if (eEdge > 0.18) {
         vec3 wireLed = mix(uC1, uC2, 0.45);
-        outRgb = mix(outRgb, wireLed, eEdge * 0.85);
-        outA = max(outA, socketMask * eEdge);
+        outRgb = mix(outRgb, wireLed, eEdge * 0.88);
+        outA = max(outA, clamp(outA * 1.9 * eEdge, 0.0, 1.0));
       }
     }
 
@@ -664,8 +750,8 @@ void main() {
       float scan = 0.80 + 0.20 * sin(logicalPx.y * 2.1);
       outRgb *= scan;
     } else if (uPost == 4 && outA < 0.99) {
-      vec4 halo = computeHalo(vUv, pxStep * uDpr, 9.0);
-      float pGlow = smoothstep(0.08, 0.9, halo.a) * 0.30 * uEdge;
+      vec4 halo = computeHalo(vUv, pxStep * uDpr, 8.5);
+      float pGlow = smoothstep(0.05, 0.85, halo.a) * 0.38 * uEdge;
       vec3 pCol = mix(halo.rgb, uC2, 0.28);
       if (outA < 0.01) {
         outRgb = pCol;
@@ -693,7 +779,7 @@ void main() {
     return;
   }
 
-  // Standard MRT solid composite path (Clean, Halftone, Bayer, Stipple, Engrave, Hatch, Riso, Perf Solid, Tile Monolith)
+  // Standard MRT solid composite path (Clean, Halftone, Stipple, Engrave, Hatch, Riso + Object-Locked Bayer/Perf/Tile)
   vec3 finalRgb = baseCol;
   float finalA = baseA;
 
@@ -716,18 +802,6 @@ void main() {
         vec3 paperCol = mix(baseCol, uC1, 0.58);
         vec3 inkCol = mix(uC3, baseCol * 0.35, 0.25);
         finalRgb = mix(paperCol, inkCol, mk);
-      }
-    } else if (uScreen == 2) {
-      // Exact 4x4 Bayer Ordered Dither
-      float pxBlock = max(1.6, cellPx * 0.34);
-      float thr = bayer4(ivec2(floor(logicalPx / pxBlock)));
-      float lvl = lum + (thr - 0.5) * 0.88;
-      if (lvl > 0.66) {
-        finalRgb = uC1;
-      } else if (lvl > 0.33) {
-        finalRgb = (lum > 0.42 && luma(baseCol) > 0.42) ? mix(baseCol, uC2, 0.35) : uC2;
-      } else {
-        finalRgb = uC3;
       }
     } else if (uScreen == 3) {
       // High-frequency Stipple (Interleaved Gradient Blue-Noise)
@@ -775,31 +849,6 @@ void main() {
       vec3 plate1 = mix(vec3(1.0), mix(uC2, vec3(1.0), 0.08), pA);
       vec3 plate2 = mix(vec3(1.0), mix(uC3, vec3(0.1), 0.12), pB);
       finalRgb = stock * plate1 * plate2;
-    } else if (uScreen == 14) {
-      // 14: Perf Solid — solid 3D machined body precision-punched with Braun micro-perforations!
-      vec2 pfLocal = fract(logicalPx / cellPx) - 0.5;
-      float pfDist = length(pfLocal);
-      float holeR = mix(0.285, 0.155, lum);
-      float holeMask = 1.0 - smoothstep(holeR - 0.045, holeR + 0.035, pfDist);
-      // Machined micro-bevel glint along the lower-right lip of each perforation
-      float rimGlint = (1.0 - smoothstep(holeR - 0.02, holeR + 0.09, length(pfLocal - vec2(0.05, -0.05)))) * (1.0 - holeMask);
-      vec3 solidBody = mix(baseCol, mix(uC1, uC2, 0.25), 0.12);
-      vec3 holeInk = mix(uC3, vec3(0.02, 0.025, 0.035), 0.65);
-      finalRgb = mix(solidBody + uC1 * rimGlint * 0.16, holeInk, holeMask * 0.92);
-    } else if (uScreen == 15) {
-      // 15: Tile Monolith — solid 3D body etched into quantized beveled micro-squares!
-      float tilePitch = max(4.5, cellPx * 1.12);
-      vec2 tIdx = floor(logicalPx / tilePitch);
-      vec2 tLocal = fract(logicalPx / tilePitch) - 0.5;
-      vec2 tUv = clamp(((tIdx + 0.5) * tilePitch * uDpr) / max(uRes, vec2(1.0)), 0.0, 1.0);
-      vec4 tSamp = texture(uColTex, tUv);
-      vec3 tileTone = (tSamp.a > 0.25) ? mix(baseCol, tSamp.rgb, 0.62) : baseCol;
-      float seamEdge = max(abs(tLocal.x), abs(tLocal.y));
-      float seamMask = smoothstep(0.415, 0.475, seamEdge);
-      // Subtle top-left bevel catchlight inside each solid tile
-      float bevelHi = smoothstep(0.32, 0.41, -tLocal.x) + smoothstep(0.32, 0.41, tLocal.y);
-      vec3 seamInk = mix(uC3, vec3(0.02, 0.025, 0.04), 0.58);
-      finalRgb = mix(tileTone + uC1 * clamp(bevelHi, 0.0, 1.0) * 0.10, seamInk, seamMask * 0.78);
     }
 
     // Fine intrinsic grain for 'grain' Base operator
@@ -1142,11 +1191,13 @@ export class DetentWebGLRenderer {
     twistAmp: WebGLUniformLocation | null;
     scalePulse: WebGLUniformLocation | null;
     base: WebGLUniformLocation | null;
+    screen: WebGLUniformLocation | null;
     group: WebGLUniformLocation | null;
     c1: WebGLUniformLocation | null;
     c2: WebGLUniformLocation | null;
     c3: WebGLUniformLocation | null;
     lightDir: WebGLUniformLocation | null;
+    density: WebGLUniformLocation | null;
     edge: WebGLUniformLocation | null;
     contrast: WebGLUniformLocation | null;
     grain: WebGLUniformLocation | null;
@@ -1309,11 +1360,13 @@ export class DetentWebGLRenderer {
       twistAmp: gl.getUniformLocation(this.geomProg, 'uTwistAmp'),
       scalePulse: gl.getUniformLocation(this.geomProg, 'uScalePulse'),
       base: gl.getUniformLocation(this.geomProg, 'uBase'),
+      screen: gl.getUniformLocation(this.geomProg, 'uScreen'),
       group: gl.getUniformLocation(this.geomProg, 'uGroup'),
       c1: gl.getUniformLocation(this.geomProg, 'uC1'),
       c2: gl.getUniformLocation(this.geomProg, 'uC2'),
       c3: gl.getUniformLocation(this.geomProg, 'uC3'),
       lightDir: gl.getUniformLocation(this.geomProg, 'uLightDir'),
+      density: gl.getUniformLocation(this.geomProg, 'uDensity'),
       edge: gl.getUniformLocation(this.geomProg, 'uEdge'),
       contrast: gl.getUniformLocation(this.geomProg, 'uContrast'),
       grain: gl.getUniformLocation(this.geomProg, 'uGrain'),
@@ -2192,10 +2245,12 @@ export class DetentWebGLRenderer {
     gl.uniform1f(this.uG.twistAmp, twistAmp);
     gl.uniform1f(this.uG.scalePulse, scalePulse);
     gl.uniform1i(this.uG.base, BASE_IDX[finish.base]);
+    gl.uniform1i(this.uG.screen, SCREEN_IDX[finish.screen]);
     gl.uniform3f(this.uG.c1, c1[0], c1[1], c1[2]);
     gl.uniform3f(this.uG.c2, c2[0], c2[1], c2[2]);
     gl.uniform3f(this.uG.c3, c3[0], c3[1], c3[2]);
     gl.uniform3f(this.uG.lightDir, lx / lLen, ly / lLen, lz / lLen);
+    gl.uniform1f(this.uG.density, finish.params.density);
     gl.uniform1f(this.uG.edge, finish.params.edgeStrength);
     gl.uniform1f(this.uG.contrast, finish.params.contrast);
     gl.uniform1f(this.uG.grain, finish.params.grainAmount);
