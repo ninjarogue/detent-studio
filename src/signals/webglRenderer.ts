@@ -20,12 +20,6 @@ import {
 } from './meshExtruder';
 import { buildCharmMeshes, CHARM_ORDER, type CharmShapeId } from './charmMeshes';
 import { createPartMeshKey, type ScenePart } from './partsModel';
-import {
-  getDiodeLatticeConfig,
-  isDiscreteMatrixScreen,
-  sampleMeshToDiodes,
-  type DiodeLatticeConfig
-} from './diodeSampler';
 
 export interface RenderSceneInput {
   formId: SculptFormId;
@@ -361,8 +355,8 @@ void main() {
 
   // ==========================================================================
   // Object-Locked 3D Solid-Matrix Surface Shading (Bayer 4x4, Perf Solid, Tile Monolith)
-  // Discrete LED/OLED/Hex/VFD/Plus/Block/Braille finishes render solid here for
-  // depth occlusion + lush phosphor halo, then draw whole 3D billboard diodes in Pass 1B!
+  // Discrete glowing OLED matrix finishes (LED, Pixel OLED, Hex, VFD, Plus, Block, Braille)
+  // render solid here so Pass 2 evaluates the crisp flat hardware OLED matrix + dot-locked glow!
   // ==========================================================================
   if (uScreen == 2 || uScreen == 14 || uScreen == 15) {
     vec3 ln = normalize(vLocalNorm);
@@ -429,345 +423,6 @@ void main() {
 }
 `;
 
-const DIODE_VERT_SRC = `#version 300 es
-precision highp float;
-
-layout(location = 0) in vec2 aCorner;
-layout(location = 1) in vec3 aInstPos;
-layout(location = 2) in vec3 aInstNorm;
-layout(location = 3) in float aInstPhase;
-
-uniform mat4 uProj;
-uniform mat4 uView;
-uniform mat4 uModel;
-uniform mat3 uNormalMat;
-uniform float uWaveAmp;
-uniform float uWaveTime;
-uniform float uTwistAmp;
-uniform float uScalePulse;
-uniform vec2 uDiodeSize;
-
-out vec2 vQuadUv;
-out vec3 vViewPos;
-out vec3 vViewNorm;
-out vec3 vLocalPos;
-out float vPhase;
-out float vLinearDepth;
-out float vGrazing;
-
-void main() {
-  vec3 p = aInstPos;
-  vec3 n = aInstNorm;
-
-  float wave = sin(uWaveTime - aInstPhase * 6.2831853);
-  p.z += wave * uWaveAmp;
-
-  if (abs(uTwistAmp) > 0.0001) {
-    float tw = uTwistAmp * p.y;
-    float ct = cos(tw);
-    float st = sin(tw);
-    p = vec3(p.x * ct - p.z * st, p.y, p.x * st + p.z * ct);
-    n = normalize(vec3(n.x * ct - n.z * st, n.y, n.x * st + n.z * ct));
-  }
-
-  p *= uScalePulse;
-
-  vec4 worldPos = uModel * vec4(p, 1.0);
-  vec4 viewCenter = uView * worldPos;
-  vec3 viewN = normalize(uNormalMat * n);
-  vec3 viewDir = normalize(-viewCenter.xyz);
-  float ndv = dot(viewN, viewDir);
-
-  // Cull rear and ultra-grazing edge-on diodes so side walls stay crisp and never stack into white bars
-  if (ndv < 0.06) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    vQuadUv = vec2(0.0);
-    vViewPos = viewCenter.xyz;
-    vViewNorm = viewN;
-    vLocalPos = aInstPos;
-    vPhase = aInstPhase;
-    vLinearDepth = -viewCenter.z;
-    vGrazing = 0.0;
-    return;
-  }
-
-  float grazing = smoothstep(0.06, 0.65, ndv);
-  float modelScale = length(vec3(uModel[0][0], uModel[0][1], uModel[0][2])) * uScalePulse;
-  vec2 qSize = uDiodeSize * modelScale * mix(0.58, 1.0, grazing);
-
-  // Camera-facing whole diode quad + small view-space Z bias toward camera so visible diodes sit cleanly over solid mesh
-  float depthBias = min(min(qSize.x, qSize.y) * 0.62, 0.032);
-  vec3 viewCorner = viewCenter.xyz + vec3(aCorner * qSize, depthBias);
-
-  vQuadUv = aCorner;
-  vViewPos = viewCenter.xyz;
-  vViewNorm = viewN;
-  vLocalPos = aInstPos;
-  vPhase = aInstPhase;
-  vLinearDepth = -viewCenter.z;
-  vGrazing = grazing;
-
-  gl_Position = uProj * vec4(viewCorner, 1.0);
-}
-`;
-
-const DIODE_FRAG_SRC = `#version 300 es
-precision highp float;
-
-in vec2 vQuadUv;
-in vec3 vViewPos;
-in vec3 vViewNorm;
-in vec3 vLocalPos;
-in float vPhase;
-in float vLinearDepth;
-in float vGrazing;
-
-uniform int uBase;
-uniform int uScreen;
-uniform int uGroup;
-uniform vec3 uC1;
-uniform vec3 uC2;
-uniform vec3 uC3;
-uniform vec3 uLightDir;
-uniform float uEdge;
-uniform float uContrast;
-uniform float uGrain;
-uniform float uDepthNear;
-uniform float uDepthFar;
-uniform float uFlowTime;
-uniform float uGlowBoost;
-uniform float uDark;
-uniform float uHighlight;
-
-out vec4 outDiode;
-
-float hash12(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-
-float luma3(vec3 c) {
-  return dot(c, vec3(0.2126, 0.7152, 0.0722));
-}
-
-float valueNoise2(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = hash12(i);
-  float b = hash12(i + vec2(1.0, 0.0));
-  float c = hash12(i + vec2(0.0, 1.0));
-  float d = hash12(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-float clayMottle(vec3 lp) {
-  vec2 p = lp.xy * 4.2 + vec2(lp.z * 3.1, -lp.z * 2.4);
-  float n1 = valueNoise2(p);
-  float n2 = valueNoise2(p * 2.35 + vec2(5.2, 1.3));
-  float n3 = valueNoise2(p * 5.6 + vec2(1.7, 9.2));
-  return n1 * 0.54 + n2 * 0.30 + n3 * 0.16;
-}
-
-void main() {
-  vec3 N = normalize(vViewNorm);
-  vec3 V = normalize(-vViewPos);
-  vec3 L = normalize(uLightDir);
-
-  float ndl = dot(N, L) * 0.5 + 0.5;
-  float tone = clamp((ndl - 0.5) * uContrast + 0.5, 0.0, 1.0);
-  float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.35);
-  float spec = pow(clamp(dot(reflect(-L, N), V), 0.0, 1.0), 18.0);
-  float depthT = clamp((vLinearDepth - uDepthNear) / max(0.5, uDepthFar - uDepthNear), 0.0, 0.985);
-
-  vec3 gHi = (uGroup == 0) ? uC1 : mix(uC2, uC1, 0.34);
-  vec3 gMid = (uGroup == 0) ? mix(uC3, uC1, 0.58) : uC2;
-  vec3 gLo = (uGroup == 0) ? mix(uC3, uC1, 0.12) : mix(uC3, uC2, 0.38);
-
-  float flowPulse = 0.5 + 0.5 * sin(uFlowTime * 4.2 - vPhase * 6.2831853);
-  float sheen = flowPulse * uGlowBoost * 0.24;
-
-  vec3 col = gMid;
-
-  if (uBase == 0) {
-    if (tone > 0.65) col = gHi;
-    else if (tone > 0.33) col = gMid;
-    else col = gLo;
-    if (spec > 0.62) col = mix(col, uC1, 0.38);
-    col = mix(col, uC1, sheen * 0.65);
-  } else if (uBase == 1) {
-    vec3 hiCol = (uGroup == 0) ? uC1 : uC2;
-    vec3 loCol = (uGroup == 0) ? uC3 : mix(uC3, uC2, 0.26);
-    col = (tone > 0.50) ? hiCol : loCol;
-    col += mix(uC2, uC1, 0.5) * sheen * 0.3;
-  } else if (uBase == 2) {
-    vec3 shellBase = mix(uC3, vec3(0.025, 0.032, 0.048), 0.45);
-    vec3 rimGlow = (uGroup == 0) ? mix(uC1, uC2, 0.28) : uC2;
-    col = mix(shellBase, rimGlow, fres * (0.28 + 0.42 * uEdge) + smoothstep(0.55, 0.98, tone) * 0.14);
-    col += rimGlow * sheen * 0.45;
-  } else if (uBase == 3) {
-    float wrapT = smoothstep(0.04, 0.96, tone);
-    vec3 matte = mix(gLo, gHi, wrapT);
-    vec3 rimCol = (uGroup == 0) ? mix(uC2, uC1, 0.55) : mix(uC1, uC2, 0.45);
-    col = mix(matte, rimCol, fres * (0.48 + 0.42 * uEdge)) + rimCol * spec * 0.22;
-    col += rimCol * sheen * 0.55;
-  } else if (uBase == 4) {
-    // Object-stable micro-tooth so individual diodes never shimmer while spinning
-    float tooth = (hash12(floor(vLocalPos.xy * 120.0 + vLocalPos.z * 73.0)) - 0.5) * (0.12 + uGrain * 0.24);
-    float smoothT = clamp(pow(tone, 0.92) + tooth, 0.0, 1.0);
-    col = mix(gLo, gHi, smoothT);
-    col = mix(col, uC1, fres * 0.18 + spec * 0.24);
-    col += uC2 * sheen * (uGroup == 1 ? 0.55 : 0.2);
-  } else if (uBase == 5) {
-    float nearLit = smoothstep(0.08, 0.95, tone);
-    vec3 nearCol = mix(gMid, gHi, nearLit);
-    vec3 fogCol = mix(uC3, vec3(0.03, 0.04, 0.07), uDark * 0.35);
-    float fogAmt = smoothstep(0.18, 0.88, depthT);
-    col = mix(nearCol, fogCol, fogAmt * 0.78);
-    col = mix(col, (uGroup == 1 ? uC2 : uC1), fres * 0.30);
-    col += mix(uC2, uC1, 0.4) * sheen * 0.42;
-  } else if (uBase == 6) {
-    float diagT = clamp(0.46 + (vLocalPos.x * 0.44 - vLocalPos.y * 0.46) + (N.x * 0.22 - N.y * 0.16), 0.0, 1.0);
-    vec3 pearlMid = mix(uC1, uC2, 0.46) + vec3(0.03, 0.01, 0.06);
-    col = (diagT < 0.5) ? mix(uC1, pearlMid, diagT * 2.0) : mix(pearlMid, uC2, (diagT - 0.5) * 2.0);
-    col = mix(col, vec3(1.0), fres * 0.34 + sheen * 0.28);
-  } else if (uBase == 7) {
-    vec3 glassCore = mix(uC1, vec3(0.98, 0.99, 1.0), 0.42);
-    vec3 glassTint = mix(uC1, uC2, (uGroup == 0) ? 0.42 : 0.28);
-    col = mix(glassCore, glassTint, clamp(0.28 + fres * 0.65 + (1.0 - tone) * 0.32, 0.0, 1.0));
-    col = mix(col, vec3(1.0), smoothstep(0.54, 0.66, fres + spec * 0.45) * 0.55 + sheen * 0.32);
-  } else {
-    float m = clayMottle(vLocalPos);
-    float celTone = clamp(tone + (m - 0.5) * (0.34 + uGrain * 0.28), 0.0, 1.0);
-    vec3 clayHi = (uGroup == 0) ? mix(uC1, vec3(0.98, 0.97, 0.95), 0.18) : mix(uC1, uC2, 0.38);
-    vec3 clayMid = (uGroup == 0) ? mix(uC1, uC2, 0.52) : uC2;
-    vec3 clayLo = mix(uC2, uC3, 0.44);
-    col = (celTone > 0.64) ? clayHi : (celTone > 0.34 ? clayMid : clayLo);
-    col = mix(col, uC1, sheen * 0.30);
-  }
-
-  if (uHighlight > 0.01) {
-    vec3 hlCol = mix(uC1, vec3(1.0), 0.42);
-    col = mix(col, hlCol, clamp((0.14 + fres * 0.62) * uHighlight, 0.0, 0.85));
-  }
-  col = clamp(col, 0.0, 1.0);
-
-  // Iconic Whole-Diode Hardware OLED SDF (never sliced, never stretched!)
-  vec2 cellLocal = vQuadUv;
-  float aa = clamp(max(fwidth(vQuadUv.x), fwidth(vQuadUv.y)) * 1.10, 0.024, 0.13);
-  float cLum = clamp((luma3(col) - 0.46) * uContrast + 0.54, 0.0, 1.0);
-  float ledOn = smoothstep(0.06, 0.88, cLum) * mix(0.38, 1.0, vGrazing);
-
-  float litMask = 0.0;
-  float socketMask = 0.0;
-  float dome = 0.0;
-
-  if (uScreen == 4) {
-    // 4: Classic Circular OLED LED Matrix
-    float dist = length(cellLocal);
-    float diodeR = mix(0.18, 0.41, ledOn);
-    litMask = 1.0 - smoothstep(diodeR - aa, diodeR + aa * 0.78, dist);
-    socketMask = 1.0 - smoothstep(0.35 - aa * 0.5, 0.42 + aa * 0.5, dist);
-    dome = exp(-dot(cellLocal - vec2(-0.07, 0.08), cellLocal - vec2(-0.07, 0.08)) * 42.0);
-  } else if (uScreen == 8) {
-    // 8: Pixel OLED (dense rounded-square micro-tiles)
-    float tileH = mix(0.26, 0.455, ledOn);
-    float rad = 0.095;
-    vec2 q = abs(cellLocal) - vec2(max(0.02, tileH - rad));
-    float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
-    litMask = 1.0 - smoothstep(-aa, aa, sd);
-    vec2 qs = abs(cellLocal) - vec2(0.36);
-    float sds = length(max(qs, 0.0)) + min(max(qs.x, qs.y), 0.0) - 0.08;
-    socketMask = 1.0 - smoothstep(-aa, aa, sds);
-    dome = smoothstep(0.35, -0.35, cellLocal.x - cellLocal.y) * 0.55;
-  } else if (uScreen == 9) {
-    // 9: Hex Honeycomb Matrix (regular pointy-top hexagon inside 1.04 x 1.18 quad)
-    vec2 hp = cellLocal * vec2(1.0, 1.1346);
-    vec2 ap = abs(hp);
-    float hexMetric = max(ap.x, dot(ap, vec2(0.5, 0.8660254)));
-    float hexR = mix(0.23, 0.445, ledOn);
-    litMask = 1.0 - smoothstep(hexR - aa, hexR + aa * 0.78, hexMetric);
-    socketMask = 1.0 - smoothstep(0.41 - aa * 0.5, 0.46 + aa * 0.5, hexMetric);
-    dome = smoothstep(0.32, -0.32, cellLocal.x - cellLocal.y) * 0.50;
-  } else if (uScreen == 10) {
-    // 10: VFD Horizontal Segmented Light Bars
-    vec2 barSize = vec2(mix(0.34, 0.435, ledOn), mix(0.15, 0.35, ledOn));
-    vec2 qb = abs(cellLocal) - max(barSize - vec2(0.06), vec2(0.01));
-    float sdb = length(max(qb, 0.0)) + min(max(qb.x, qb.y), 0.0) - 0.06;
-    litMask = 1.0 - smoothstep(-aa, aa, sdb);
-    vec2 qbs = abs(cellLocal) - vec2(0.38, 0.28);
-    float sdbs = length(max(qbs, 0.0)) + min(max(qbs.x, qbs.y), 0.0) - 0.05;
-    socketMask = 1.0 - smoothstep(-aa, aa, sdbs);
-    dome = exp(-cellLocal.y * cellLocal.y * 36.0) * 0.65;
-  } else if (uScreen == 11) {
-    // 11: Plus Reticle (+ crosshair micro-diode matrix)
-    float armLen = mix(0.18, 0.43, ledOn);
-    float armThk = mix(0.065, 0.135, ledOn);
-    float dH = max(abs(cellLocal.x) - armLen, abs(cellLocal.y) - armThk);
-    float dV = max(abs(cellLocal.y) - armLen, abs(cellLocal.x) - armThk);
-    float dCross = min(dH, dV);
-    litMask = 1.0 - smoothstep(-aa, aa, dCross);
-    socketMask = 1.0 - smoothstep(0.38 - aa * 0.5, 0.45 + aa * 0.5, max(abs(cellLocal.x), abs(cellLocal.y)));
-    dome = exp(-dot(cellLocal, cellLocal) * 28.0) * 0.55;
-  } else if (uScreen == 12) {
-    // 12: OpenCode/TUI Block Shade (4-tier stepped density blocks)
-    float tier = floor(clamp(cLum * 3.99, 0.0, 3.0));
-    float bHalf = (tier < 0.5) ? 0.16 : (tier < 1.5) ? 0.28 : (tier < 2.5) ? 0.39 : 0.465;
-    float sdBox = max(abs(cellLocal.x), abs(cellLocal.y)) - bHalf;
-    if (tier < 0.5) {
-      float innerCut = max(abs(cellLocal.x), abs(cellLocal.y)) - 0.07;
-      litMask = (1.0 - smoothstep(-aa, aa, sdBox)) * smoothstep(-aa, aa, innerCut);
-    } else {
-      litMask = 1.0 - smoothstep(-aa, aa, sdBox);
-    }
-    socketMask = 1.0 - smoothstep(0.42 - aa * 0.5, 0.47 + aa * 0.5, max(abs(cellLocal.x), abs(cellLocal.y)));
-    dome = (tier >= 2.5) ? smoothstep(0.35, -0.35, cellLocal.x - cellLocal.y) * 0.38 : 0.15;
-  } else if (uScreen == 13) {
-    // 13: OpenCode/Terminal 2x4 Braille Sub-Dot Matrix
-    vec2 uv01 = cellLocal + 0.5;
-    vec2 subGrid = vec2(2.0, 4.0);
-    vec2 pinCell = floor(uv01 * subGrid);
-    vec2 pinLocal = fract(uv01 * subGrid) - 0.5;
-    int pxI = int(clamp(pinCell.x, 0.0, 1.0));
-    int pyI = int(clamp(pinCell.y, 0.0, 3.0));
-    int pinIdx = pyI * 2 + pxI;
-    float pinRank = 0.0;
-    if (pinIdx == 0) pinRank = 0.08;
-    else if (pinIdx == 7) pinRank = 0.18;
-    else if (pinIdx == 3) pinRank = 0.30;
-    else if (pinIdx == 4) pinRank = 0.42;
-    else if (pinIdx == 1) pinRank = 0.54;
-    else if (pinIdx == 6) pinRank = 0.66;
-    else if (pinIdx == 2) pinRank = 0.78;
-    else pinRank = 0.88;
-    float pinDist = length(pinLocal * vec2(1.0, 0.92));
-    float pinActive = step(pinRank, cLum);
-    float pAA = clamp(aa * 2.2, 0.04, 0.22);
-    litMask = pinActive * (1.0 - smoothstep(0.31 - pAA, 0.34 + pAA, pinDist));
-    socketMask = (1.0 - pinActive) * (1.0 - smoothstep(0.24 - pAA, 0.28 + pAA, pinDist));
-    dome = exp(-pinDist * pinDist * 16.0) * 0.45 * pinActive;
-  }
-
-  vec3 socketCol = mix(uC3, vec3(0.03, 0.035, 0.05), 0.78);
-  vec3 diodeCol = mix(col, mix(uC1, uC2, 0.28), 0.22) * (1.02 + 0.40 * ledOn) * mix(0.66, 1.0, vGrazing);
-  diodeCol += uC1 * dome * 0.28 * max(0.35, ledOn) * mix(0.45, 1.0, vGrazing);
-
-  vec3 outRgb = vec3(0.0);
-  float outA = 0.0;
-  if (litMask > 0.005) {
-    outRgb = clamp(diodeCol, 0.0, 1.0);
-    outA = litMask;
-  } else if (socketMask > 0.005) {
-    outRgb = socketCol;
-    outA = socketMask * (uBase == 2 ? 0.22 : (uDark > 0.5 ? 0.20 : 0.46));
-  }
-
-  if (outA < 0.008) discard;
-  outDiode = vec4(outRgb, clamp(outA, 0.0, 1.0));
-}
-`;
-
 const PICK_FRAG_SRC = `#version 300 es
 precision highp float;
 
@@ -804,7 +459,6 @@ in vec2 vUv;
 
 uniform sampler2D uColTex;
 uniform sampler2D uNdTex;
-uniform sampler2D uMatTex;
 uniform vec2 uRes;
 uniform float uDpr;
 uniform int uBase;
@@ -877,7 +531,99 @@ float computeEdge(vec2 uv, vec2 pxStep, float thickness) {
   return clamp(max(silEdge, max(normEdge * 0.95, depthEdge)), 0.0, 1.0);
 }
 
-// Alpha-weighted halo blur (straight alpha, zero white/dark fringes!)
+// 5-tap sub-cell coverage sampler so spinning 3D edges glide smoothly into whole diodes without popping
+vec4 fetchCellCoverage(vec2 centerUv, vec2 subOff) {
+  vec4 c0 = texture(uColTex, centerUv);
+  vec4 c1 = texture(uColTex, clamp(centerUv + vec2(-subOff.x, -subOff.y), 0.0, 1.0));
+  vec4 c2 = texture(uColTex, clamp(centerUv + vec2( subOff.x, -subOff.y), 0.0, 1.0));
+  vec4 c3 = texture(uColTex, clamp(centerUv + vec2(-subOff.x,  subOff.y), 0.0, 1.0));
+  vec4 c4 = texture(uColTex, clamp(centerUv + vec2( subOff.x,  subOff.y), 0.0, 1.0));
+
+  float cov = c0.a * 0.40 + (c1.a + c2.a + c3.a + c4.a) * 0.15;
+  vec3 rgbSum =
+    c0.rgb * c0.a * 0.40 +
+    (c1.rgb * c1.a + c2.rgb * c2.a + c3.rgb * c3.a + c4.rgb * c4.a) * 0.15;
+  vec3 rgb = (cov > 0.001) ? (rgbSum / cov) : vec3(0.0);
+  return vec4(rgb, cov);
+}
+
+// Dot-locked Gaussian phosphor halo emitted strictly from active LED cells (zero drifting ghost silhouette!)
+vec4 computeRectDotHalo(
+  vec2 cellIdx,
+  vec2 cellLocal,
+  vec2 cellPitch,
+  vec2 halfRes,
+  vec2 invResDpr,
+  vec2 subOff,
+  float sigmaPx
+) {
+  vec3 accRgb = vec3(0.0);
+  float accA = 0.0;
+  float totalW = 0.0;
+  float invTwoSig2 = 1.0 / max(1.0, 2.0 * sigmaPx * sigmaPx);
+
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      vec2 off = vec2(float(dx), float(dy));
+      vec2 nCenterPx = (cellIdx + off) * cellPitch + halfRes;
+      vec2 nUv = clamp(nCenterPx * invResDpr, 0.0, 1.0);
+      vec4 nCell = fetchCellCoverage(nUv, subOff);
+      float nOn = smoothstep(0.16, 0.68, nCell.a);
+      vec2 dPx = (cellLocal - off) * cellPitch;
+      float w = exp(-dot(dPx, dPx) * invTwoSig2);
+      accRgb += nCell.rgb * nOn * w;
+      accA += nOn * w;
+      totalW += w;
+    }
+  }
+
+  float meanA = (totalW > 0.001) ? (accA / totalW) : 0.0;
+  vec3 meanRgb = (accA > 0.001) ? (accRgb / accA) : uC2;
+  return vec4(meanRgb, meanA);
+}
+
+vec4 computeHexDotHalo(
+  vec2 hexOriginPx,
+  vec2 gv,
+  float hScale,
+  vec2 halfRes,
+  vec2 invResDpr,
+  vec2 subOff,
+  float sigmaPx
+) {
+  const vec2 HEX_OFF[7] = vec2[7](
+    vec2( 0.0,  0.0),
+    vec2( 1.0,  0.0),
+    vec2(-1.0,  0.0),
+    vec2( 0.5,  0.8660254),
+    vec2(-0.5,  0.8660254),
+    vec2( 0.5, -0.8660254),
+    vec2(-0.5, -0.8660254)
+  );
+  vec3 accRgb = vec3(0.0);
+  float accA = 0.0;
+  float totalW = 0.0;
+  float invTwoSig2 = 1.0 / max(1.0, 2.0 * sigmaPx * sigmaPx);
+
+  for (int k = 0; k < 7; k++) {
+    vec2 off = HEX_OFF[k];
+    vec2 nCenterPx = hexOriginPx + off * hScale + halfRes;
+    vec2 nUv = clamp(nCenterPx * invResDpr, 0.0, 1.0);
+    vec4 nCell = fetchCellCoverage(nUv, subOff);
+    float nOn = smoothstep(0.16, 0.68, nCell.a);
+    vec2 dPx = (gv - off) * hScale;
+    float w = exp(-dot(dPx, dPx) * invTwoSig2);
+    accRgb += nCell.rgb * nOn * w;
+    accA += nOn * w;
+    totalW += w;
+  }
+
+  float meanA = (totalW > 0.001) ? (accA / totalW) : 0.0;
+  vec3 meanRgb = (accA > 0.001) ? (accRgb / accA) : uC2;
+  return vec4(meanRgb, meanA);
+}
+
+// Alpha-weighted halo blur for non-matrix finishes (Soft Aura, Ink Bleed)
 vec4 computeHalo(vec2 uv, vec2 pxStep, float radiusPx) {
   vec3 accRgb = vec3(0.0);
   float accA = 0.0;
@@ -919,6 +665,9 @@ void main() {
   vec2 pxStep = 1.0 / max(uRes, vec2(1.0));
   vec2 logicalPx = gl_FragCoord.xy / max(1.0, uDpr);
   vec2 logicalRes = uRes / max(1.0, uDpr);
+  vec2 halfRes = logicalRes * 0.5;
+  vec2 centeredPx = logicalPx - halfRes;
+  vec2 invResDpr = uDpr / max(uRes, vec2(1.0));
 
   // Subtle horizontal cell pitch controlled by Density slider (20..92)
   float densT = clamp((uDensity - 20.0) / 72.0, 0.0, 1.0);
@@ -928,20 +677,158 @@ void main() {
   vec3 baseCol = baseTex.rgb;
   float baseA = baseTex.a;
 
-  // Discrete straight-alpha 3D Whole-Diode Matrix Display paths (rendered in Pass 1B into uMatTex!)
+  // Discrete straight-alpha Flat Hardware OLED Matrix Display paths
+  // Centered symmetric lattice + smooth sub-cell coverage + 100% dot-locked phosphor glow!
   // 4=LED Matrix, 8=Pixel OLED, 9=Hex Matrix, 10=VFD Bars, 11=Plus Reticle, 12=Block Shade, 13=Braille 2x4
   if (uScreen == 4 || (uScreen >= 8 && uScreen <= 13)) {
-    vec4 matTex = texture(uMatTex, vUv);
-    float outA = matTex.a;
-    vec3 outRgb = (outA > 0.004) ? clamp(matTex.rgb / outA, 0.0, 1.0) : vec3(0.0);
+    vec2 cellPitch = vec2(cellPx);
+    if (uScreen == 10) {
+      cellPitch = vec2(cellPx * 1.62, max(3.6, cellPx * 0.72));
+    } else if (uScreen == 13) {
+      cellPitch = vec2(cellPx * 1.18, cellPx * 1.92);
+    }
 
-    // CAD Wire (Wire Matrix) ignites rim LED diodes cleanly along 3D silhouette & bevel creases
-    if (uBase == 2 && outA > 0.03) {
-      float eEdge = computeEdge(vUv, pxStep * uDpr, 1.45);
-      if (eEdge > 0.16) {
+    vec2 cellIdx = vec2(0.0);
+    vec2 cellLocal = vec2(0.0);
+    vec2 cellCenterUv = vUv;
+    vec2 subOff = cellPitch * 0.22 * invResDpr;
+    vec2 hexOriginPx = vec2(0.0);
+    float hScale = cellPx * 1.18;
+    float hexMetric = 0.0;
+
+    if (uScreen == 9) {
+      // Exact pointy-top hexagonal lattice centered symmetrically on (0, 0)
+      vec2 pHex = centeredPx / hScale;
+      vec2 rHex = vec2(1.0, 1.7320508);
+      vec2 hHalf = rHex * 0.5;
+      vec2 aHex = mod(pHex + hHalf, rHex) - hHalf;
+      vec2 bHex = mod(pHex, rHex) - hHalf;
+      vec2 gv = (dot(aHex, aHex) < dot(bHex, bHex)) ? aHex : bHex;
+      hexOriginPx = (pHex - gv) * hScale;
+      cellCenterUv = clamp((hexOriginPx + halfRes) * invResDpr, 0.0, 1.0);
+      subOff = vec2(hScale * 0.22) * invResDpr;
+      cellLocal = gv;
+      vec2 ap = abs(gv);
+      hexMetric = max(ap.x, dot(ap, vec2(0.5, 0.8660254)));
+    } else {
+      cellIdx = floor(centeredPx / cellPitch + 0.5);
+      cellLocal = (centeredPx / cellPitch) - cellIdx;
+      cellCenterUv = clamp((cellIdx * cellPitch + halfRes) * invResDpr, 0.0, 1.0);
+    }
+
+    vec4 cellData = fetchCellCoverage(cellCenterUv, subOff);
+    float cellOn = smoothstep(0.16, 0.68, cellData.a);
+    vec3 outRgb = vec3(0.0);
+    float outA = 0.0;
+
+    if (cellOn > 0.01) {
+      float cLum = clamp((luma(cellData.rgb) - 0.46) * uContrast + 0.54, 0.0, 1.0);
+      float ledOn = smoothstep(0.06, 0.88, cLum) * mix(0.28, 1.0, cellOn);
+      float edgeFade = smoothstep(0.0, 0.36, cellOn);
+      float litMask = 0.0;
+      float socketMask = 0.0;
+      float dome = 0.0;
+
+      if (uScreen == 4) {
+        // 4: Classic Circular OLED LED Matrix
+        float dist = length(cellLocal);
+        float diodeR = mix(0.18, 0.41, ledOn);
+        litMask = 1.0 - smoothstep(diodeR - 0.045, diodeR + 0.032, dist);
+        socketMask = 1.0 - smoothstep(0.35, 0.42, dist);
+        dome = exp(-dot(cellLocal - vec2(-0.07, 0.08), cellLocal - vec2(-0.07, 0.08)) * 42.0);
+      } else if (uScreen == 8) {
+        // 8: Pixel OLED (dense rounded-square micro-tiles)
+        float tileH = mix(0.26, 0.455, ledOn);
+        float rad = 0.095;
+        vec2 q = abs(cellLocal) - vec2(max(0.02, tileH - rad));
+        float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+        litMask = 1.0 - smoothstep(-0.028, 0.024, sd);
+        vec2 qs = abs(cellLocal) - vec2(0.36);
+        float sds = length(max(qs, 0.0)) + min(max(qs.x, qs.y), 0.0) - 0.08;
+        socketMask = 1.0 - smoothstep(-0.02, 0.025, sds);
+        dome = smoothstep(0.35, -0.35, cellLocal.x - cellLocal.y) * 0.55;
+      } else if (uScreen == 9) {
+        // 9: Hex Honeycomb Matrix
+        float hexR = mix(0.23, 0.445, ledOn);
+        litMask = 1.0 - smoothstep(hexR - 0.035, hexR + 0.026, hexMetric);
+        socketMask = 1.0 - smoothstep(0.41, 0.46, hexMetric);
+        dome = smoothstep(0.32, -0.32, cellLocal.x - cellLocal.y) * 0.50;
+      } else if (uScreen == 10) {
+        // 10: VFD Horizontal Segmented Light Bars
+        vec2 barSize = vec2(mix(0.34, 0.435, ledOn), mix(0.15, 0.35, ledOn));
+        vec2 qb = abs(cellLocal) - max(barSize - vec2(0.06), vec2(0.01));
+        float sdb = length(max(qb, 0.0)) + min(max(qb.x, qb.y), 0.0) - 0.06;
+        litMask = 1.0 - smoothstep(-0.025, 0.025, sdb);
+        vec2 qbs = abs(cellLocal) - vec2(0.38, 0.28);
+        float sdbs = length(max(qbs, 0.0)) + min(max(qbs.x, qbs.y), 0.0) - 0.05;
+        socketMask = 1.0 - smoothstep(-0.02, 0.025, sdbs);
+        dome = exp(-cellLocal.y * cellLocal.y * 36.0) * 0.65;
+      } else if (uScreen == 11) {
+        // 11: Plus Reticle (+ crosshair micro-diode matrix)
+        float armLen = mix(0.18, 0.43, ledOn);
+        float armThk = mix(0.065, 0.135, ledOn);
+        float dH = max(abs(cellLocal.x) - armLen, abs(cellLocal.y) - armThk);
+        float dV = max(abs(cellLocal.y) - armLen, abs(cellLocal.x) - armThk);
+        float dCross = min(dH, dV);
+        litMask = 1.0 - smoothstep(-0.022, 0.022, dCross);
+        socketMask = 1.0 - smoothstep(0.38, 0.45, max(abs(cellLocal.x), abs(cellLocal.y)));
+        dome = exp(-dot(cellLocal, cellLocal) * 28.0) * 0.55;
+      } else if (uScreen == 12) {
+        // 12: OpenCode/TUI Block Shade (4-tier stepped density blocks)
+        float tier = floor(clamp(cLum * cellOn * 3.99, 0.0, 3.0));
+        float bHalf = (tier < 0.5) ? 0.16 : (tier < 1.5) ? 0.28 : (tier < 2.5) ? 0.39 : 0.465;
+        float sdBox = max(abs(cellLocal.x), abs(cellLocal.y)) - bHalf;
+        if (tier < 0.5) {
+          float innerCut = max(abs(cellLocal.x), abs(cellLocal.y)) - 0.07;
+          litMask = (1.0 - smoothstep(-0.02, 0.02, sdBox)) * smoothstep(-0.015, 0.015, innerCut);
+        } else {
+          litMask = 1.0 - smoothstep(-0.02, 0.02, sdBox);
+        }
+        socketMask = 1.0 - smoothstep(0.42, 0.47, max(abs(cellLocal.x), abs(cellLocal.y)));
+        dome = (tier >= 2.5) ? smoothstep(0.35, -0.35, cellLocal.x - cellLocal.y) * 0.38 : 0.15;
+      } else if (uScreen == 13) {
+        // 13: OpenCode/Terminal 2x4 Braille Sub-Dot Matrix
+        vec2 uv01 = cellLocal + 0.5;
+        vec2 subGrid = vec2(2.0, 4.0);
+        vec2 pinCell = floor(uv01 * subGrid);
+        vec2 pinLocal = fract(uv01 * subGrid) - 0.5;
+        int pxI = int(clamp(pinCell.x, 0.0, 1.0));
+        int pyI = int(clamp(pinCell.y, 0.0, 3.0));
+        int pinIdx = pyI * 2 + pxI;
+        float pinRank = 0.0;
+        if (pinIdx == 0) pinRank = 0.08;
+        else if (pinIdx == 7) pinRank = 0.18;
+        else if (pinIdx == 3) pinRank = 0.30;
+        else if (pinIdx == 4) pinRank = 0.42;
+        else if (pinIdx == 1) pinRank = 0.54;
+        else if (pinIdx == 6) pinRank = 0.66;
+        else if (pinIdx == 2) pinRank = 0.78;
+        else pinRank = 0.88;
+        float pinDist = length(pinLocal * vec2(1.0, 0.92));
+        float pinLit = step(pinRank, cLum * cellOn);
+        litMask = pinLit * (1.0 - smoothstep(0.28, 0.37, pinDist));
+        socketMask = (1.0 - pinLit) * (1.0 - smoothstep(0.22, 0.30, pinDist));
+        dome = exp(-pinDist * pinDist * 16.0) * 0.45 * pinLit;
+      }
+
+      vec3 socketCol = mix(uC3, vec3(0.03, 0.035, 0.05), 0.78);
+      vec3 diodeCol = mix(cellData.rgb, mix(uC1, uC2, 0.28), 0.22) * (1.02 + 0.40 * ledOn);
+      diodeCol += uC1 * dome * 0.28 * max(0.35, ledOn);
+
+      if (litMask > 0.005) {
+        outRgb = clamp(diodeCol, 0.0, 1.0);
+        outA = litMask * edgeFade;
+      } else if (socketMask > 0.005 && uBase != 2) {
+        outRgb = socketCol;
+        outA = socketMask * edgeFade * (uDark > 0.5 ? 0.20 : 0.46);
+      }
+
+      // CAD Wire highlights rim diodes cleanly
+      float eEdge = computeEdge(cellCenterUv, pxStep * uDpr, 1.25);
+      if (uBase == 2 && eEdge > 0.22 && socketMask > 0.01) {
         vec3 wireLed = mix(uC1, uC2, 0.45);
-        outRgb = mix(outRgb, wireLed, eEdge * 0.90);
-        outA = max(outA, clamp(outA * 3.4 * eEdge, 0.0, 1.0));
+        outRgb = mix(outRgb, wireLed, eEdge * 0.85);
+        outA = max(outA, socketMask * eEdge * edgeFade);
       }
     }
 
@@ -950,19 +837,26 @@ void main() {
       float tooth = (f1 - 0.5) * (0.08 + uGrain * 0.14);
       outRgb += vec3(tooth * 1.05, tooth * 0.96, tooth * 0.82);
     } else if (uPost == 2) {
-      vec4 halo = computeHalo(vUv, pxStep * uDpr, 5.5);
+      float bleedSig = max(3.2, cellPx * 0.52);
+      vec4 halo = (uScreen == 9)
+        ? computeHexDotHalo(hexOriginPx, cellLocal, hScale, halfRes, invResDpr, subOff, bleedSig)
+        : computeRectDotHalo(cellIdx, cellLocal, cellPitch, halfRes, invResDpr, subOff, bleedSig);
       if (outA > 0.05) {
         outRgb = mix(outRgb, halo.rgb, 0.16);
       } else if (halo.a > 0.05) {
         outRgb = halo.rgb;
-        outA = halo.a * 0.28;
+        outA = halo.a * 0.26;
       }
     } else if (uPost == 3 && outA > 0.02) {
       float scan = 0.80 + 0.20 * sin(logicalPx.y * 2.1);
       outRgb *= scan;
     } else if (uPost == 4 && outA < 0.99) {
-      vec4 halo = computeHalo(vUv, pxStep * uDpr, 9.0);
-      float pGlow = smoothstep(0.08, 0.90, halo.a) * 0.30 * uEdge;
+      // 100% Dot-Locked Phosphor Bloom — radiates strictly from lit LED centers!
+      float glowSig = max(4.2, cellPx * 0.68);
+      vec4 halo = (uScreen == 9)
+        ? computeHexDotHalo(hexOriginPx, cellLocal, hScale, halfRes, invResDpr, subOff, glowSig)
+        : computeRectDotHalo(cellIdx, cellLocal, cellPitch, halfRes, invResDpr, subOff, glowSig);
+      float pGlow = smoothstep(0.06, 0.88, halo.a) * 0.30 * uEdge;
       vec3 pCol = mix(halo.rgb, uC2, 0.28);
       if (outA < 0.01) {
         outRgb = pCol;
@@ -1327,15 +1221,6 @@ function linkProgram(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string): 
   return prog;
 }
 
-interface GpuDiodeCloud {
-  key: string;
-  vao: WebGLVertexArrayObject;
-  vboPos: WebGLBuffer;
-  vboNorm: WebGLBuffer;
-  vboPhase: WebGLBuffer;
-  count: number;
-}
-
 interface GpuMesh {
   vao: WebGLVertexArrayObject;
   vboPos: WebGLBuffer;
@@ -1343,16 +1228,6 @@ interface GpuMesh {
   vboPhase: WebGLBuffer;
   ibo: WebGLBuffer;
   count: number;
-  sourceData: MeshData;
-  diodeCloud?: GpuDiodeCloud;
-}
-
-function deleteDiodeCloud(gl: WebGL2RenderingContext, cloud?: GpuDiodeCloud): void {
-  if (!cloud) return;
-  gl.deleteVertexArray(cloud.vao);
-  gl.deleteBuffer(cloud.vboPos);
-  gl.deleteBuffer(cloud.vboNorm);
-  gl.deleteBuffer(cloud.vboPhase);
 }
 
 function uploadMesh(gl: WebGL2RenderingContext, data: MeshData): GpuMesh {
@@ -1386,13 +1261,11 @@ function uploadMesh(gl: WebGL2RenderingContext, data: MeshData): GpuMesh {
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.idx, gl.STATIC_DRAW);
 
   gl.bindVertexArray(null);
-  return { vao, vboPos, vboNorm, vboPhase, ibo, count: data.idx.length, sourceData: data };
+  return { vao, vboPos, vboNorm, vboPhase, ibo, count: data.idx.length };
 }
 
 function deleteMesh(gl: WebGL2RenderingContext, mesh: GpuMesh | null): void {
   if (!mesh) return;
-  deleteDiodeCloud(gl, mesh.diodeCloud);
-  mesh.diodeCloud = undefined;
   gl.deleteVertexArray(mesh.vao);
   gl.deleteBuffer(mesh.vboPos);
   gl.deleteBuffer(mesh.vboNorm);
@@ -1408,13 +1281,11 @@ export class DetentWebGLRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly gl: WebGL2RenderingContext;
   private readonly geomProg: WebGLProgram;
-  private readonly diodeProg: WebGLProgram;
   private readonly postProg: WebGLProgram;
   private readonly pickProg: WebGLProgram;
   private readonly quadVao: WebGLVertexArrayObject;
-  private readonly billboardQuadVbo: WebGLBuffer;
 
-  // Cached uniform locations — Pass 1A (Solid Geometry MRT)
+  // Cached uniform locations — Pass 1 (Solid Geometry MRT)
   private readonly uG: {
     proj: WebGLUniformLocation | null;
     view: WebGLUniformLocation | null;
@@ -1443,35 +1314,6 @@ export class DetentWebGLRenderer {
     highlight: WebGLUniformLocation | null;
   };
 
-  // Cached uniform locations — Pass 1B (3D Whole-Diode Instanced Lattice)
-  private readonly uD: {
-    proj: WebGLUniformLocation | null;
-    view: WebGLUniformLocation | null;
-    model: WebGLUniformLocation | null;
-    normalMat: WebGLUniformLocation | null;
-    waveAmp: WebGLUniformLocation | null;
-    waveTime: WebGLUniformLocation | null;
-    twistAmp: WebGLUniformLocation | null;
-    scalePulse: WebGLUniformLocation | null;
-    diodeSize: WebGLUniformLocation | null;
-    base: WebGLUniformLocation | null;
-    screen: WebGLUniformLocation | null;
-    group: WebGLUniformLocation | null;
-    c1: WebGLUniformLocation | null;
-    c2: WebGLUniformLocation | null;
-    c3: WebGLUniformLocation | null;
-    lightDir: WebGLUniformLocation | null;
-    edge: WebGLUniformLocation | null;
-    contrast: WebGLUniformLocation | null;
-    grain: WebGLUniformLocation | null;
-    depthNear: WebGLUniformLocation | null;
-    depthFar: WebGLUniformLocation | null;
-    flowTime: WebGLUniformLocation | null;
-    glowBoost: WebGLUniformLocation | null;
-    dark: WebGLUniformLocation | null;
-    highlight: WebGLUniformLocation | null;
-  };
-
   // Cached uniform locations — GPU Pick Pass
   private readonly uPick: {
     proj: WebGLUniformLocation | null;
@@ -1489,7 +1331,6 @@ export class DetentWebGLRenderer {
   private readonly uP: {
     colTex: WebGLUniformLocation | null;
     ndTex: WebGLUniformLocation | null;
-    matTex: WebGLUniformLocation | null;
     res: WebGLUniformLocation | null;
     dpr: WebGLUniformLocation | null;
     base: WebGLUniformLocation | null;
@@ -1506,12 +1347,10 @@ export class DetentWebGLRenderer {
     time: WebGLUniformLocation | null;
   };
 
-  // MRT Framebuffer + Whole-Diode Matrix Framebuffer + Quarter-res Pick Framebuffer
+  // MRT Framebuffer + Quarter-res Pick Framebuffer
   private fbo: WebGLFramebuffer | null = null;
   private colTex: WebGLTexture | null = null;
   private ndTex: WebGLTexture | null = null;
-  private matFbo: WebGLFramebuffer | null = null;
-  private matTex: WebGLTexture | null = null;
   private depthRb: WebGLRenderbuffer | null = null;
   private pickFbo: WebGLFramebuffer | null = null;
   private pickTex: WebGLTexture | null = null;
@@ -1609,31 +1448,12 @@ export class DetentWebGLRenderer {
     this.hasFloatRT = !!gl.getExtension('EXT_color_buffer_float');
 
     this.geomProg = linkProgram(gl, GEOM_VERT_SRC, GEOM_FRAG_SRC);
-    this.diodeProg = linkProgram(gl, DIODE_VERT_SRC, DIODE_FRAG_SRC);
     this.postProg = linkProgram(gl, POST_VERT_SRC, POST_FRAG_SRC);
     this.pickProg = linkProgram(gl, GEOM_VERT_SRC, PICK_FRAG_SRC);
 
     const qVao = gl.createVertexArray();
     if (!qVao) throw new Error('Failed to create fullscreen quad VAO');
     this.quadVao = qVao;
-
-    const bbVbo = gl.createBuffer();
-    if (!bbVbo) throw new Error('Failed to create diode billboard VBO');
-    gl.bindBuffer(gl.ARRAY_BUFFER, bbVbo);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([
-        -0.5, -0.5,
-         0.5, -0.5,
-         0.5,  0.5,
-        -0.5, -0.5,
-         0.5,  0.5,
-        -0.5,  0.5
-      ]),
-      gl.STATIC_DRAW
-    );
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    this.billboardQuadVbo = bbVbo;
 
     this.uG = {
       proj: gl.getUniformLocation(this.geomProg, 'uProj'),
@@ -1663,34 +1483,6 @@ export class DetentWebGLRenderer {
       highlight: gl.getUniformLocation(this.geomProg, 'uHighlight')
     };
 
-    this.uD = {
-      proj: gl.getUniformLocation(this.diodeProg, 'uProj'),
-      view: gl.getUniformLocation(this.diodeProg, 'uView'),
-      model: gl.getUniformLocation(this.diodeProg, 'uModel'),
-      normalMat: gl.getUniformLocation(this.diodeProg, 'uNormalMat'),
-      waveAmp: gl.getUniformLocation(this.diodeProg, 'uWaveAmp'),
-      waveTime: gl.getUniformLocation(this.diodeProg, 'uWaveTime'),
-      twistAmp: gl.getUniformLocation(this.diodeProg, 'uTwistAmp'),
-      scalePulse: gl.getUniformLocation(this.diodeProg, 'uScalePulse'),
-      diodeSize: gl.getUniformLocation(this.diodeProg, 'uDiodeSize'),
-      base: gl.getUniformLocation(this.diodeProg, 'uBase'),
-      screen: gl.getUniformLocation(this.diodeProg, 'uScreen'),
-      group: gl.getUniformLocation(this.diodeProg, 'uGroup'),
-      c1: gl.getUniformLocation(this.diodeProg, 'uC1'),
-      c2: gl.getUniformLocation(this.diodeProg, 'uC2'),
-      c3: gl.getUniformLocation(this.diodeProg, 'uC3'),
-      lightDir: gl.getUniformLocation(this.diodeProg, 'uLightDir'),
-      edge: gl.getUniformLocation(this.diodeProg, 'uEdge'),
-      contrast: gl.getUniformLocation(this.diodeProg, 'uContrast'),
-      grain: gl.getUniformLocation(this.diodeProg, 'uGrain'),
-      depthNear: gl.getUniformLocation(this.diodeProg, 'uDepthNear'),
-      depthFar: gl.getUniformLocation(this.diodeProg, 'uDepthFar'),
-      flowTime: gl.getUniformLocation(this.diodeProg, 'uFlowTime'),
-      glowBoost: gl.getUniformLocation(this.diodeProg, 'uGlowBoost'),
-      dark: gl.getUniformLocation(this.diodeProg, 'uDark'),
-      highlight: gl.getUniformLocation(this.diodeProg, 'uHighlight')
-    };
-
     this.uPick = {
       proj: gl.getUniformLocation(this.pickProg, 'uProj'),
       view: gl.getUniformLocation(this.pickProg, 'uView'),
@@ -1706,7 +1498,6 @@ export class DetentWebGLRenderer {
     this.uP = {
       colTex: gl.getUniformLocation(this.postProg, 'uColTex'),
       ndTex: gl.getUniformLocation(this.postProg, 'uNdTex'),
-      matTex: gl.getUniformLocation(this.postProg, 'uMatTex'),
       res: gl.getUniformLocation(this.postProg, 'uRes'),
       dpr: gl.getUniformLocation(this.postProg, 'uDpr'),
       base: gl.getUniformLocation(this.postProg, 'uBase'),
@@ -1956,8 +1747,6 @@ export class DetentWebGLRenderer {
     if (this.fbo) gl.deleteFramebuffer(this.fbo);
     if (this.colTex) gl.deleteTexture(this.colTex);
     if (this.ndTex) gl.deleteTexture(this.ndTex);
-    if (this.matFbo) gl.deleteFramebuffer(this.matFbo);
-    if (this.matTex) gl.deleteTexture(this.matTex);
     if (this.depthRb) gl.deleteRenderbuffer(this.depthRb);
 
     const colTex = gl.createTexture();
@@ -1980,14 +1769,6 @@ export class DetentWebGLRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-    const matTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, matTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
     const depthRb = gl.createRenderbuffer();
     gl.bindRenderbuffer(gl.RENDERBUFFER, depthRb);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
@@ -2006,80 +1787,11 @@ export class DetentWebGLRenderer {
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, ndTex, 0);
     }
 
-    // Separate FBO for Pass 1B whole-diode billboards sharing exact Pass 1A depthRb
-    const matFbo = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, matFbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, matTex, 0);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRb);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
-
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.fbo = fbo;
     this.colTex = colTex;
     this.ndTex = ndTex;
-    this.matFbo = matFbo;
-    this.matTex = matTex;
     this.depthRb = depthRb;
-  }
-
-  private ensureMeshDiodeCloud(mesh: GpuMesh, cfg: DiodeLatticeConfig): GpuDiodeCloud | null {
-    if (mesh.diodeCloud && mesh.diodeCloud.key === cfg.key) {
-      return mesh.diodeCloud;
-    }
-    const gl = this.gl;
-    deleteDiodeCloud(gl, mesh.diodeCloud);
-    mesh.diodeCloud = undefined;
-
-    const sampled = sampleMeshToDiodes(mesh.sourceData, cfg);
-    if (sampled.count === 0) return null;
-
-    const vao = gl.createVertexArray();
-    const vboPos = gl.createBuffer();
-    const vboNorm = gl.createBuffer();
-    const vboPhase = gl.createBuffer();
-    if (!vao || !vboPos || !vboNorm || !vboPhase) return null;
-
-    gl.bindVertexArray(vao);
-
-    // Per-vertex quad corners (location = 0, divisor = 0)
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.billboardQuadVbo);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.vertexAttribDivisor(0, 0);
-
-    // Per-instance 3D diode anchor position (location = 1, divisor = 1)
-    gl.bindBuffer(gl.ARRAY_BUFFER, vboPos);
-    gl.bufferData(gl.ARRAY_BUFFER, sampled.pos, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
-    gl.vertexAttribDivisor(1, 1);
-
-    // Per-instance smooth surface normal (location = 2, divisor = 1)
-    gl.bindBuffer(gl.ARRAY_BUFFER, vboNorm);
-    gl.bufferData(gl.ARRAY_BUFFER, sampled.norm, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
-    gl.vertexAttribDivisor(2, 1);
-
-    // Per-instance phase (location = 3, divisor = 1)
-    gl.bindBuffer(gl.ARRAY_BUFFER, vboPhase);
-    gl.bufferData(gl.ARRAY_BUFFER, sampled.phase, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(3);
-    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
-    gl.vertexAttribDivisor(3, 1);
-
-    gl.bindVertexArray(null);
-
-    const cloud: GpuDiodeCloud = {
-      key: cfg.key,
-      vao,
-      vboPos,
-      vboNorm,
-      vboPhase,
-      count: sampled.count
-    };
-    mesh.diodeCloud = cloud;
-    return cloud;
   }
 
   public setGridPolygons(
@@ -2411,16 +2123,12 @@ export class DetentWebGLRenderer {
     }
     this.partMeshCache.clear();
     gl.deleteVertexArray(this.quadVao);
-    gl.deleteBuffer(this.billboardQuadVbo);
     gl.deleteProgram(this.geomProg);
-    gl.deleteProgram(this.diodeProg);
     gl.deleteProgram(this.postProg);
     gl.deleteProgram(this.pickProg);
     if (this.fbo) gl.deleteFramebuffer(this.fbo);
     if (this.colTex) gl.deleteTexture(this.colTex);
     if (this.ndTex) gl.deleteTexture(this.ndTex);
-    if (this.matFbo) gl.deleteFramebuffer(this.matFbo);
-    if (this.matTex) gl.deleteTexture(this.matTex);
     if (this.depthRb) gl.deleteRenderbuffer(this.depthRb);
     if (this.pickFbo) gl.deleteFramebuffer(this.pickFbo);
     if (this.pickTex) gl.deleteTexture(this.pickTex);
@@ -2657,14 +2365,6 @@ export class DetentWebGLRenderer {
     gl.uniform1f(this.uG.glowBoost, this.blendGlow);
     gl.uniform1f(this.uG.dark, dark ? 1.0 : 0.0);
 
-    const drawnList: Array<{
-      mesh: GpuMesh;
-      model: Float32Array;
-      normalMat: Float32Array;
-      groupIdx: 0 | 1;
-      highlightAmt: number;
-    }> = [];
-
     const drawMesh = (
       mesh: GpuMesh | null,
       model: Float32Array,
@@ -2673,10 +2373,8 @@ export class DetentWebGLRenderer {
     ) => {
       if (!mesh || mesh.count === 0) return;
       const mv = mat4Multiply(view, model);
-      const normalMat = extractUpperMat3(mv);
-      drawnList.push({ mesh, model, normalMat, groupIdx, highlightAmt });
       gl.uniformMatrix4fv(this.uG.model, false, model);
-      gl.uniformMatrix3fv(this.uG.normalMat, false, normalMat);
+      gl.uniformMatrix3fv(this.uG.normalMat, false, extractUpperMat3(mv));
       gl.uniform1i(this.uG.group, groupIdx);
       gl.uniform1f(this.uG.highlight, highlightAmt);
       gl.bindVertexArray(mesh.vao);
@@ -2749,64 +2447,6 @@ export class DetentWebGLRenderer {
     gl.bindVertexArray(null);
 
     // ------------------------------------------------------------------------
-    // PASS 1B: Instanced 3D Object-Locked Whole-Diode Pass (LED, OLED, Hex, VFD, Plus, Block, Braille)
-    // Tests against Pass 1A's opaque depth buffer so rear faces are 100% occluded while
-    // every visible diode stays a whole, un-sliced, un-stretched glowing hardware diode!
-    // ------------------------------------------------------------------------
-    if (isDiscreteMatrixScreen(finish.screen) && this.matFbo && drawnList.length > 0) {
-      const latticeCfg = getDiodeLatticeConfig(finish.screen, finish.params.density);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.matFbo);
-      gl.viewport(0, 0, this.rtWidth, this.rtHeight);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT); // Keep Pass 1A depth buffer intact!
-
-      gl.enable(gl.DEPTH_TEST);
-      gl.depthFunc(gl.LEQUAL);
-      gl.depthMask(false);
-      gl.enable(gl.BLEND);
-      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-
-      gl.useProgram(this.diodeProg);
-      gl.uniformMatrix4fv(this.uD.proj, false, proj);
-      gl.uniformMatrix4fv(this.uD.view, false, view);
-      gl.uniform1f(this.uD.waveAmp, waveAmp);
-      gl.uniform1f(this.uD.waveTime, waveTime);
-      gl.uniform1f(this.uD.twistAmp, twistAmp);
-      gl.uniform1f(this.uD.scalePulse, scalePulse);
-      gl.uniform2f(this.uD.diodeSize, latticeCfg.quadW, latticeCfg.quadH);
-      gl.uniform1i(this.uD.base, BASE_IDX[finish.base]);
-      gl.uniform1i(this.uD.screen, SCREEN_IDX[finish.screen]);
-      gl.uniform3f(this.uD.c1, c1[0], c1[1], c1[2]);
-      gl.uniform3f(this.uD.c2, c2[0], c2[1], c2[2]);
-      gl.uniform3f(this.uD.c3, c3[0], c3[1], c3[2]);
-      gl.uniform3f(this.uD.lightDir, lx / lLen, ly / lLen, lz / lLen);
-      gl.uniform1f(this.uD.edge, finish.params.edgeStrength);
-      gl.uniform1f(this.uD.contrast, finish.params.contrast);
-      gl.uniform1f(this.uD.grain, finish.params.grainAmount);
-      gl.uniform1f(this.uD.depthNear, depthNear);
-      gl.uniform1f(this.uD.depthFar, depthFar);
-      gl.uniform1f(this.uD.flowTime, this.simTime * this.blendSpeed);
-      gl.uniform1f(this.uD.glowBoost, this.blendGlow);
-      gl.uniform1f(this.uD.dark, dark ? 1.0 : 0.0);
-
-      for (let i = 0; i < drawnList.length; i++) {
-        const item = drawnList[i];
-        const cloud = this.ensureMeshDiodeCloud(item.mesh, latticeCfg);
-        if (!cloud || cloud.count === 0) continue;
-        gl.uniformMatrix4fv(this.uD.model, false, item.model);
-        gl.uniformMatrix3fv(this.uD.normalMat, false, item.normalMat);
-        gl.uniform1i(this.uD.group, item.groupIdx);
-        gl.uniform1f(this.uD.highlight, item.highlightAmt);
-        gl.bindVertexArray(cloud.vao);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, cloud.count);
-      }
-
-      gl.bindVertexArray(null);
-      gl.depthMask(true);
-      gl.disable(gl.BLEND);
-    }
-
-    // ------------------------------------------------------------------------
     // PASS 2: Fullscreen Graphic Screen / Edge / Post Composite (Straight Alpha!)
     // ------------------------------------------------------------------------
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -2824,10 +2464,6 @@ export class DetentWebGLRenderer {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.ndTex);
     gl.uniform1i(this.uP.ndTex, 1);
-
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, this.matTex);
-    gl.uniform1i(this.uP.matTex, 2);
 
     gl.uniform2f(this.uP.res, this.rtWidth, this.rtHeight);
     gl.uniform1f(this.uP.dpr, this.dpr);
