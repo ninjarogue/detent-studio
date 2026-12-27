@@ -144,9 +144,6 @@ export function pixelPadToPolygons(pad: PixelPadState): { polysA: Pt[][]; polysB
   const half = step * 0.5 - padGap;
   if (half <= 0.004) return { polysA, polysB };
 
-  // Subtle chamfer makes every extruded pixel block catch crisp specular bevels
-  const ch = half * 0.14;
-
   for (const [key, grp] of Object.entries(pad.cells)) {
     const [rs, cs] = key.split(':');
     const r = Number(rs);
@@ -156,15 +153,12 @@ export function pixelPadToPolygons(pad: PixelPadState): { polysA: Pt[][]; polysB
     const cx = -span * 0.5 + (c + 0.5) * step;
     const cy = span * 0.5 - (r + 0.5) * step; // Y-up
 
+    // Pure 4-vertex square lets extrudePolygons wrap a crisp, defect-free quarter-round bevel around every corner
     const poly = ensureCCW([
-      [cx - half + ch, cy - half],
-      [cx + half - ch, cy - half],
-      [cx + half, cy - half + ch],
-      [cx + half, cy + half - ch],
-      [cx + half - ch, cy + half],
-      [cx - half + ch, cy + half],
-      [cx - half, cy + half - ch],
-      [cx - half, cy - half + ch]
+      [cx - half, cy - half],
+      [cx + half, cy - half],
+      [cx + half, cy + half],
+      [cx - half, cy + half]
     ]);
 
     if (grp === 'A') polysA.push(poly);

@@ -24,14 +24,15 @@ export const BASE_OPERATORS: Array<{ id: BaseOperator; name: string; hint: strin
 export const SCREEN_OPERATORS: Array<{ id: ScreenOperator; name: string; usesDensity: boolean }> = [
   { id: 'led',       name: 'LED Matrix',   usesDensity: true },
   { id: 'sqled',     name: 'Pixel OLED',   usesDensity: true },
+  { id: 'subpixel',  name: 'RGB Subpixel', usesDensity: true },
   { id: 'perf',      name: 'Perf Solid',   usesDensity: true },
-  { id: 'segments',  name: 'Tile Grid',    usesDensity: true },
   { id: 'blocks',    name: 'Block Shade',  usesDensity: true },
   { id: 'braille',   name: 'Braille 2×4',  usesDensity: true },
   { id: 'hexgrid',   name: 'Hex Matrix',   usesDensity: true },
   { id: 'louvers',   name: 'VFD Bars',     usesDensity: true },
   { id: 'cross',     name: 'Plus Reticle', usesDensity: true },
   { id: 'bayer',     name: 'Bayer 4×4',    usesDensity: true },
+  { id: 'segments',  name: 'Tile Grid',    usesDensity: true },
   { id: 'bluenoise', name: 'Stipple',      usesDensity: true },
   { id: 'halftone',  name: '30° Halftone', usesDensity: true },
   { id: 'none',      name: 'Clean Solid',  usesDensity: false },
@@ -49,7 +50,7 @@ export const POST_OPERATORS: Array<{ id: PostOperator; name: string }> = [
   { id: 'bleed',    name: 'Ink Bleed' }
 ];
 
-// 12 Curated DETENT Matrix & Solid-Matrix Hardware Materials (9 x 16 x 6 = 864 stack!)
+// 12 Curated DETENT Matrix & Solid-Matrix Hardware Materials (9 x 17 x 6 = 918 stack!)
 export const CURATED_FINISHES: FinishSpec[] = [
   {
     id: 'led-matrix',
@@ -74,22 +75,22 @@ export const CURATED_FINISHES: FinishSpec[] = [
   {
     id: 'perf-solid',
     name: 'Perf Solid',
-    desc: 'Solid machined body punched with Braun acoustic dot matrix',
+    desc: 'Solid machined body with fine Braun acoustic micro-perforation',
     source: 'curated',
     base: 'editorial',
     screen: 'perf',
     post: 'crisp',
-    params: { density: 52, edgeStrength: 0.72, contrast: 1.12, lightAngle: 36, grainAmount: 0.0 }
+    params: { density: 58, edgeStrength: 0.72, contrast: 1.12, lightAngle: 36, grainAmount: 0.0 }
   },
   {
-    id: 'tile-monolith',
-    name: 'Tile Monolith',
-    desc: 'Solid sculpted monolith etched into beveled micro-squares',
+    id: 'rgb-subpixel',
+    name: 'RGB Subpixel',
+    desc: 'Macro OLED glowing R·G·B tri-stripe subpixel aperture grille',
     source: 'curated',
-    base: 'editorial',
-    screen: 'segments',
-    post: 'crisp',
-    params: { density: 50, edgeStrength: 0.74, contrast: 1.10, lightAngle: 40, grainAmount: 0.0 }
+    base: 'grain',
+    screen: 'subpixel',
+    post: 'phosphor',
+    params: { density: 50, edgeStrength: 0.72, contrast: 1.24, lightAngle: 36, grainAmount: 0.06 }
   },
   {
     id: 'block-shade',
@@ -180,6 +181,7 @@ export function finishUsesDensity(finish: FinishSpec): boolean {
 const MATRIX_DARK_SCREENS = new Set<ScreenOperator>([
   'led',
   'sqled',
+  'subpixel',
   'hexgrid',
   'louvers',
   'cross',
@@ -189,7 +191,7 @@ const MATRIX_DARK_SCREENS = new Set<ScreenOperator>([
 
 /**
  * Dual-Target UI Compiler (0 WebGL contexts on DOM!):
- * Compiles ANY of the 864 Base x Screen x Post FinishSpecs + Palette into pure CSS custom properties
+ * Compiles ANY of the 918 Base x Screen x Post FinishSpecs + Palette into pure CSS custom properties
  * and razor-sharp inline SVG data-URI textures.
  */
 export function compileFinishToCssVars(
@@ -228,6 +230,10 @@ export function compileFinishToCssVars(
     const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'><path d='M0 5H10M5 0V10' stroke='${c2}' stroke-width='0.9' opacity='0.65'/></svg>`;
     screenBg = `url("data:image/svg+xml,${svg}")`;
     screenSize = '10px 10px';
+  } else if (finish.screen === 'subpixel') {
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9' viewBox='0 0 9 9'><rect x='0.6' y='1' width='2' height='7' rx='0.9' fill='%23ff4d5a' opacity='0.55'/><rect x='3.5' y='1' width='2' height='7' rx='0.9' fill='%2334d399' opacity='0.55'/><rect x='6.4' y='1' width='2' height='7' rx='0.9' fill='%2338bdf8' opacity='0.55'/></svg>`;
+    screenBg = `url("data:image/svg+xml,${svg}")`;
+    screenSize = '9px 9px';
   } else if (finish.screen === 'led' || finish.screen === 'sqled' || finish.screen === 'hexgrid') {
     const p = Math.max(4, feel.ledPitch);
     screenBg = `radial-gradient(circle, rgba(255,255,255,0.13) 1.3px, transparent 1.6px)`;
@@ -284,7 +290,10 @@ export function synthesizeFinishOffline(prompt: string): { finish: FinishSpec; p
   let post: PostOperator = 'phosphor';
   let c1 = '#f4f7fb', c2 = '#a8d5e5', c3 = '#10151d';
 
-  if (q.includes('braille') || q.includes('terminal') || q.includes('tui') || q.includes('code')) {
+  if (q.includes('subpixel') || q.includes('rgb') || q.includes('trinitron') || q.includes('macro')) {
+    base = 'grain'; screen = 'subpixel'; post = 'phosphor';
+    c1 = '#f4f7fb'; c2 = '#38bdf8'; c3 = '#0d1118';
+  } else if (q.includes('braille') || q.includes('terminal') || q.includes('tui') || q.includes('code')) {
     base = 'grain'; screen = 'braille'; post = 'phosphor';
     c1 = '#ecfccb'; c2 = '#10b981'; c3 = '#071b13';
   } else if (q.includes('block') || q.includes('opencode') || q.includes('anomaly') || q.includes('shade')) {
@@ -308,7 +317,7 @@ export function synthesizeFinishOffline(prompt: string): { finish: FinishSpec; p
   } else if (q.includes('square') || q.includes('oled') || q.includes('pixel')) {
     base = 'grain'; screen = 'sqled'; post = 'phosphor';
     c1 = '#f4f7fb'; c2 = '#a8d5e5'; c3 = '#10151d';
-  } else if (q.includes('trinitron') || q.includes('crt') || q.includes('scanline') || q.includes('sony')) {
+  } else if (q.includes('crt') || q.includes('scanline') || q.includes('sony')) {
     base = 'editorial'; screen = 'segments'; post = 'scanline';
     c1 = '#d9f99d'; c2 = '#22c55e'; c3 = '#08180d';
   } else if (q.includes('blueprint') || q.includes('cad') || q.includes('wire') || q.includes('schematic')) {
@@ -323,7 +332,7 @@ export function synthesizeFinishOffline(prompt: string): { finish: FinishSpec; p
   } else {
     let h = 0;
     for (let i = 0; i < q.length; i++) h = (h * 31 + q.charCodeAt(i)) >>> 0;
-    const matrixScreens: ScreenOperator[] = ['led', 'sqled', 'perf', 'segments', 'blocks', 'braille', 'hexgrid', 'louvers', 'cross', 'bayer'];
+    const matrixScreens: ScreenOperator[] = ['led', 'sqled', 'subpixel', 'perf', 'blocks', 'braille', 'hexgrid', 'louvers', 'cross', 'bayer'];
     base = (h % 3 === 0) ? 'editorial' : 'grain';
     screen = matrixScreens[(h >>> 3) % matrixScreens.length];
     post = POST_OPERATORS[(h >>> 6) % POST_OPERATORS.length].id;
@@ -367,7 +376,7 @@ export function sanitizeFinishFromAi(raw: Record<string, unknown>, fallbackPromp
   const validBase = new Set<BaseOperator>(['editorial', 'toon', 'wire', 'aura', 'grain', 'mist', 'iridescent', 'glass', 'clay']);
   const validScreen = new Set<ScreenOperator>([
     'none', 'halftone', 'bayer', 'bluenoise', 'led', 'engrave', 'hatch', 'riso',
-    'sqled', 'hexgrid', 'louvers', 'cross', 'blocks', 'braille', 'perf', 'segments'
+    'sqled', 'hexgrid', 'louvers', 'cross', 'blocks', 'braille', 'perf', 'segments', 'subpixel'
   ]);
   const validPost = new Set<PostOperator>(['crisp', 'paper', 'bleed', 'scanline', 'phosphor', 'register']);
   const hexOk = (v: unknown, def: string) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : def);

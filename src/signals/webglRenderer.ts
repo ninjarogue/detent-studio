@@ -3,6 +3,7 @@ import type {
   BaseOperator,
   CharmSelection,
   FinishSpec,
+  MatrixPulseMode,
   MotionState,
   PaletteSpec,
   PostOperator,
@@ -65,7 +66,15 @@ const SCREEN_IDX: Record<ScreenOperator, number> = {
   blocks: 12,
   braille: 13,
   perf: 14,
-  segments: 15
+  segments: 15,
+  subpixel: 16
+};
+
+const PULSE_IDX: Record<MatrixPulseMode, number> = {
+  off: 0,
+  shimmer: 1,
+  radar: 2,
+  ripple: 3
 };
 
 const POST_IDX: Record<PostOperator, number> = {
@@ -393,16 +402,20 @@ void main() {
         : (lvl > 0.33 ? ((lum > 0.42 && luma3(col) > 0.42) ? mix(col, uC2, 0.35) : uC2) : uC3);
       finalOut = vec4(mix(bRgb, col, moireFade * 0.65), 1.0);
     } else if (uScreen == 14) {
-      // 14: Perf Solid — solid 3D machined body precision-punched with object-locked Braun perforations!
+      // 14: Perf Solid — CNC-machined anodized metal with fine Braun speaker-grille micro-perforations
       float lum = clamp((luma3(col) - 0.5) * uContrast + 0.5, 0.0, 1.0);
-      vec2 pfLocal = fract(surfPos * objFreq + vec2(0.5)) - 0.5;
+      float pfMult = 1.68;
+      float pfSpan = pxSpan * pfMult;
+      float pfAa = clamp(pfSpan * 0.65, 0.030, 0.30);
+      float pfMoire = smoothstep(0.70, 1.45, pfSpan);
+      vec2 pfLocal = fract(surfPos * (objFreq * pfMult) + vec2(0.5)) - 0.5;
       float pfDist = length(pfLocal);
-      float holeR = mix(0.285, 0.155, lum);
-      float holeMask = (1.0 - smoothstep(holeR - aa, holeR + aa * 0.85, pfDist)) * (1.0 - moireFade * 0.75);
-      float rimGlint = (1.0 - smoothstep(holeR - 0.02, holeR + 0.09 + aa * 0.4, length(pfLocal - vec2(0.05, -0.05)))) * (1.0 - holeMask);
-      vec3 solidBody = mix(col, mix(uC1, uC2, 0.25), 0.12);
-      vec3 holeInk = mix(uC3, vec3(0.02, 0.025, 0.035), 0.65);
-      finalOut = vec4(mix(solidBody + uC1 * rimGlint * 0.16, holeInk, holeMask * 0.92), 1.0);
+      float holeR = mix(0.225, 0.125, lum);
+      float holeMask = (1.0 - smoothstep(holeR - pfAa, holeR + pfAa * 0.9, pfDist)) * (1.0 - pfMoire * 0.80);
+      float rimGlint = (1.0 - smoothstep(holeR - 0.015, holeR + 0.095 + pfAa * 0.4, length(pfLocal - vec2(0.055, -0.055)))) * (1.0 - holeMask) * (1.0 - pfMoire * 0.75);
+      vec3 solidBody = mix(col, mix(uC1, uC2, 0.22), 0.10);
+      vec3 holeInk = mix(col * 0.36, uC3, 0.52);
+      finalOut = vec4(mix(solidBody + uC1 * rimGlint * 0.20, holeInk, holeMask * 0.64), 1.0);
     } else if (uScreen == 15) {
       // 15: Tile Monolith — solid 3D body etched into object-locked beveled micro-squares!
       vec2 tCoord = surfPos * (objFreq * 0.90) + vec2(0.5);
@@ -473,6 +486,7 @@ uniform float uContrast;
 uniform float uGrain;
 uniform float uDark;
 uniform float uTime;
+uniform int uPulseMode;
 
 out vec4 fragColor;
 
@@ -678,14 +692,16 @@ void main() {
   float baseA = baseTex.a;
 
   // Discrete straight-alpha Flat Hardware OLED Matrix Display paths
-  // Centered symmetric lattice + smooth sub-cell coverage + 100% dot-locked phosphor glow!
-  // 4=LED Matrix, 8=Pixel OLED, 9=Hex Matrix, 10=VFD Bars, 11=Plus Reticle, 12=Block Shade, 13=Braille 2x4
-  if (uScreen == 4 || (uScreen >= 8 && uScreen <= 13)) {
+  // Centered symmetric lattice + smooth sub-cell coverage + per-cell shimmer/radar/ripple + dot-locked phosphor glow!
+  // 4=LED Matrix, 8=Pixel OLED, 9=Hex Matrix, 10=VFD Bars, 11=Plus Reticle, 12=Block Shade, 13=Braille 2x4, 16=RGB Subpixel
+  if (uScreen == 4 || (uScreen >= 8 && uScreen <= 13) || uScreen == 16) {
     vec2 cellPitch = vec2(cellPx);
     if (uScreen == 10) {
       cellPitch = vec2(cellPx * 1.62, max(3.6, cellPx * 0.72));
     } else if (uScreen == 13) {
       cellPitch = vec2(cellPx * 1.18, cellPx * 1.92);
+    } else if (uScreen == 16) {
+      cellPitch = vec2(cellPx * 1.24, cellPx * 1.24);
     }
 
     vec2 cellIdx = vec2(0.0);
@@ -722,12 +738,51 @@ void main() {
     float outA = 0.0;
 
     if (cellOn > 0.01) {
+      // Whole-cell wave energy (evaluated strictly at cell center so individual diodes ignite cleanly!)
+      vec2 cellRel = (uScreen == 9) ? hexOriginPx : (cellIdx * cellPitch);
+      float normR = max(120.0, min(logicalRes.x, logicalRes.y) * 0.28);
+      vec2 pN = cellRel / normR;
+      float pulseBoost = 0.0;
+      if (uPulseMode == 1) {
+        // Shimmer: sweeping diagonal light wave + subtle deterministic per-cell harmonic sparkle
+        float diagCoord = pN.x * 0.78 + pN.y * 0.62;
+        float sweepPos = mod(uTime * 1.15 + 1.55, 3.4) - 1.7;
+        float sweepBand = exp(-pow((diagCoord - sweepPos) * 3.0, 2.0));
+        float cellSeed = hash21(floor(cellRel * 0.25 + vec2(17.3, 41.9)));
+        float twinkle = pow(0.5 + 0.5 * sin(uTime * (2.6 + cellSeed * 2.4) + cellSeed * 6.2831853), 4.0);
+        pulseBoost = clamp(sweepBand * 0.72 + twinkle * 0.26, 0.0, 1.0);
+      } else if (uPulseMode == 2) {
+        // Radar: crisp clockwise 360-degree sonar beam with phosphor afterglow wake
+        float ang = atan(cellRel.y, cellRel.x);
+        float beamAng = mod(-uTime * 2.05 + 0.9, 6.2831853) - 3.1415926;
+        float dAng = mod(ang - beamAng + 6.2831853, 6.2831853);
+        float lead = exp(-dAng * 12.0);
+        float wake = exp(-dAng * 2.15) * (1.0 - smoothstep(6.14, 6.2831853, dAng));
+        pulseBoost = clamp(wake * 0.82 + lead * 0.36, 0.0, 1.0);
+      } else if (uPulseMode == 3) {
+        // Ripple: expanding concentric telemetry rings radiating outward from origin
+        float radN = length(pN);
+        float rPhase = fract(radN * 1.15 - uTime * 0.85);
+        float ring = exp(-pow((rPhase - 0.5) * 4.8, 2.0));
+        pulseBoost = clamp(ring * 0.88, 0.0, 1.0);
+      }
+
       float cLum = clamp((luma(cellData.rgb) - 0.46) * uContrast + 0.54, 0.0, 1.0);
-      float ledOn = smoothstep(0.06, 0.88, cLum) * mix(0.28, 1.0, cellOn);
+      float baseLedOn = smoothstep(0.06, 0.88, cLum) * mix(0.28, 1.0, cellOn);
+      float pulseFloor = (uPulseMode == 0) ? 1.0 : ((uPulseMode == 1) ? 0.56 : ((uPulseMode == 2) ? 0.34 : 0.40));
+      float waveEnv = (uPulseMode == 0) ? 1.0 : mix(pulseFloor, 1.0, pulseBoost);
+      float cLumPulse = (uPulseMode == 0)
+        ? cLum
+        : clamp(cLum * mix(pulseFloor + 0.14, 1.0, pulseBoost) + pulseBoost * 0.22 * cellOn, 0.0, 1.0);
+      float ledOn = (uPulseMode == 0)
+        ? baseLedOn
+        : clamp(baseLedOn * waveEnv + pulseBoost * 0.26 * cellOn, 0.0, 1.0);
       float edgeFade = smoothstep(0.0, 0.36, cellOn);
       float litMask = 0.0;
       float socketMask = 0.0;
       float dome = 0.0;
+      vec3 subpixelCol = vec3(0.0);
+      bool useSubpixelCol = false;
 
       if (uScreen == 4) {
         // 4: Classic Circular OLED LED Matrix
@@ -775,7 +830,7 @@ void main() {
         dome = exp(-dot(cellLocal, cellLocal) * 28.0) * 0.55;
       } else if (uScreen == 12) {
         // 12: OpenCode/TUI Block Shade (4-tier stepped density blocks)
-        float tier = floor(clamp(cLum * cellOn * 3.99, 0.0, 3.0));
+        float tier = floor(clamp(cLumPulse * cellOn * 3.99, 0.0, 3.0));
         float bHalf = (tier < 0.5) ? 0.16 : (tier < 1.5) ? 0.28 : (tier < 2.5) ? 0.39 : 0.465;
         float sdBox = max(abs(cellLocal.x), abs(cellLocal.y)) - bHalf;
         if (tier < 0.5) {
@@ -805,15 +860,50 @@ void main() {
         else if (pinIdx == 2) pinRank = 0.78;
         else pinRank = 0.88;
         float pinDist = length(pinLocal * vec2(1.0, 0.92));
-        float pinLit = step(pinRank, cLum * cellOn);
+        float pinLit = step(pinRank, cLumPulse * cellOn);
         litMask = pinLit * (1.0 - smoothstep(0.28, 0.37, pinDist));
         socketMask = (1.0 - pinLit) * (1.0 - smoothstep(0.22, 0.30, pinDist));
         dome = exp(-pinDist * pinDist * 16.0) * 0.45 * pinLit;
+      } else if (uScreen == 16) {
+        // 16: RGB Subpixel — macro OLED/Trinitron glowing R·G·B tri-stripe vertical aperture grille
+        int subLane = (cellLocal.x < -0.152) ? 0 : (cellLocal.x > 0.152 ? 2 : 1);
+        float laneCenter = (subLane == 0) ? -0.305 : (subLane == 1 ? 0.0 : 0.305);
+        vec2 spLocal = vec2(cellLocal.x - laneCenter, cellLocal.y);
+        vec3 chanDrive = mix(vec3(cLum), cellData.rgb, 0.66);
+        float chRaw = (subLane == 0) ? chanDrive.r : (subLane == 1 ? chanDrive.g : chanDrive.b);
+        float chBase = smoothstep(0.04, 0.86, chRaw) * mix(0.32, 1.0, cellOn);
+        float chOn = (uPulseMode == 0)
+          ? clamp(chBase, 0.12, 1.0)
+          : clamp(chBase * mix(pulseFloor + 0.16, 1.0, pulseBoost) + pulseBoost * 0.28 * cellOn, 0.10, 1.0);
+        float pillW = mix(0.078, 0.116, chOn);
+        float pillH = mix(0.20, 0.432, chOn);
+        float pillRad = 0.052;
+        vec2 qp = abs(spLocal) - max(vec2(pillW, pillH) - vec2(pillRad), vec2(0.005));
+        float sdPill = length(max(qp, 0.0)) + min(max(qp.x, qp.y), 0.0) - pillRad;
+        litMask = 1.0 - smoothstep(-0.024, 0.024, sdPill);
+        vec2 qps = abs(spLocal) - max(vec2(0.112, 0.420) - vec2(0.048), vec2(0.005));
+        float sdSock = length(max(qps, 0.0)) + min(max(qps.x, qps.y), 0.0) - 0.048;
+        socketMask = 1.0 - smoothstep(-0.02, 0.024, sdSock);
+        dome = exp(-dot(spLocal * vec2(2.6, 0.85), spLocal * vec2(2.6, 0.85)) * 11.0);
+        vec3 subPhos = (subLane == 0)
+          ? vec3(1.0, 0.18, 0.24)
+          : (subLane == 1 ? vec3(0.16, 0.98, 0.46) : vec3(0.20, 0.64, 1.0));
+        float spEnergy = (uPulseMode == 0) ? 1.0 : mix(pulseFloor + 0.24, 1.18, pulseBoost);
+        subpixelCol = mix(subPhos, vec3(1.0, 0.98, 0.96), dome * 0.34 * chOn + pulseBoost * 0.36);
+        subpixelCol *= (0.64 + 0.56 * chOn) * spEnergy;
+        useSubpixelCol = true;
       }
 
       vec3 socketCol = mix(uC3, vec3(0.03, 0.035, 0.05), 0.78);
-      vec3 diodeCol = mix(cellData.rgb, mix(uC1, uC2, 0.28), 0.22) * (1.02 + 0.40 * ledOn);
-      diodeCol += uC1 * dome * 0.28 * max(0.35, ledOn);
+      vec3 diodeCol = useSubpixelCol
+        ? subpixelCol
+        : mix(cellData.rgb, mix(uC1, uC2, 0.28), 0.22) * (1.02 + 0.40 * ledOn) + uC1 * dome * 0.28 * max(0.35, ledOn);
+
+      if (!useSubpixelCol && uPulseMode != 0) {
+        vec3 restTint = mix(diodeCol, uC2, 0.38) * mix(pulseFloor + 0.22, 0.92, pulseBoost);
+        vec3 crestCol = mix(diodeCol, uC1 * 1.25, 0.62) + uC1 * 0.18;
+        diodeCol = mix(restTint, crestCol, smoothstep(0.05, 0.85, pulseBoost));
+      }
 
       if (litMask > 0.005) {
         outRgb = clamp(diodeCol, 0.0, 1.0);
@@ -823,12 +913,13 @@ void main() {
         outA = socketMask * edgeFade * (uDark > 0.5 ? 0.20 : 0.46);
       }
 
-      // CAD Wire highlights rim diodes cleanly
+      // CAD Wire highlights rim diodes cleanly + lidar sweep when Matrix Pulse is active
       float eEdge = computeEdge(cellCenterUv, pxStep * uDpr, 1.25);
-      if (uBase == 2 && eEdge > 0.22 && socketMask > 0.01) {
-        vec3 wireLed = mix(uC1, uC2, 0.45);
-        outRgb = mix(outRgb, wireLed, eEdge * 0.85);
-        outA = max(outA, socketMask * eEdge * edgeFade);
+      float wireSignal = max(eEdge, pulseBoost * 0.68 * cellOn);
+      if (uBase == 2 && wireSignal > 0.20 && socketMask > 0.01) {
+        vec3 wireLed = useSubpixelCol ? subpixelCol : mix(uC1, uC2, 0.45);
+        outRgb = mix(outRgb, wireLed, wireSignal * 0.85);
+        outA = max(outA, socketMask * wireSignal * edgeFade);
       }
     }
 
@@ -1345,6 +1436,7 @@ export class DetentWebGLRenderer {
     grain: WebGLUniformLocation | null;
     dark: WebGLUniformLocation | null;
     time: WebGLUniformLocation | null;
+    pulseMode: WebGLUniformLocation | null;
   };
 
   // MRT Framebuffer + Quarter-res Pick Framebuffer
@@ -1511,7 +1603,8 @@ export class DetentWebGLRenderer {
       contrast: gl.getUniformLocation(this.postProg, 'uContrast'),
       grain: gl.getUniformLocation(this.postProg, 'uGrain'),
       dark: gl.getUniformLocation(this.postProg, 'uDark'),
-      time: gl.getUniformLocation(this.postProg, 'uTime')
+      time: gl.getUniformLocation(this.postProg, 'uTime'),
+      pulseMode: gl.getUniformLocation(this.postProg, 'uPulseMode')
     };
 
     // Upload static procedural meshes
@@ -2479,6 +2572,7 @@ export class DetentWebGLRenderer {
     gl.uniform1f(this.uP.grain, finish.params.grainAmount);
     gl.uniform1f(this.uP.dark, dark ? 1.0 : 0.0);
     gl.uniform1f(this.uP.time, this.simTime);
+    gl.uniform1i(this.uP.pulseMode, PULSE_IDX[motion.matrixPulse ?? 'shimmer']);
 
     gl.bindVertexArray(this.quadVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

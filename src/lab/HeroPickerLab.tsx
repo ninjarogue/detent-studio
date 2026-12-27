@@ -79,7 +79,7 @@ const QUICK_FINISH_IDS = [
   'led-matrix',
   'pixel-oled',
   'perf-solid',
-  'tile-monolith',
+  'rgb-subpixel',
   'block-shade',
   'braille-dots'
 ];

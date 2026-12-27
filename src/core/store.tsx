@@ -66,7 +66,8 @@ const DEFAULT_MOTION: MotionState = {
   behavior: 'spin',
   speed: 0.38,
   tilt: 10,
-  agentState: 'idle'
+  agentState: 'idle',
+  matrixPulse: 'shimmer'
 };
 
 const DEFAULT_IRIS = buildApertureIrisPolygons();
@@ -223,7 +224,9 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [pixelPad, setPixelPad] = useState<PixelPadState>(createDefaultPixelPad);
   const [sketch, setSketch] = useState<SymmetrySketchState>(createDefaultSymmetrySketch);
   const [customSvgPolygons, setCustomSvgPolygons] = useState<[number, number][][]>([]);
-  const [motion, setMotion] = useState<MotionState>(hashManifest?.motion || DEFAULT_MOTION);
+  const [motion, setMotion] = useState<MotionState>(
+    hashManifest?.motion ? { ...DEFAULT_MOTION, ...hashManifest.motion } : DEFAULT_MOTION
+  );
   const [paused, setPaused] = useState(false);
 
   // Composable 3D parts for procedural forms (chrono-dial | torusknot | gyro | orb)
@@ -398,7 +401,7 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     if (m.palette) setPalette(m.palette);
     if (m.feel) setFeel(m.feel);
-    if (m.motion) setMotion(m.motion);
+    if (m.motion) setMotion({ ...DEFAULT_MOTION, ...m.motion });
   }, []);
 
   const getShareUrl = useCallback(() => {

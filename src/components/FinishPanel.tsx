@@ -12,13 +12,20 @@ import {
   synthesizeFinishOffline
 } from '../core/finishes';
 import { OpticSlider } from './OpticSlider';
-import type { FinishSpec } from '../core/types';
+import type { FinishSpec, MatrixPulseMode } from '../core/types';
 
 type FinishTab = 'presets' | 'stack' | 'forge';
 
+const PULSE_MODES: Array<{ id: MatrixPulseMode; label: string }> = [
+  { id: 'shimmer', label: 'Shimmer' },
+  { id: 'radar', label: 'Radar' },
+  { id: 'ripple', label: 'Ripple' },
+  { id: 'off', label: 'Off' }
+];
+
 const FORGE_IDEAS = [
   'OpenCode amber block shade',
-  'Braun perforated matte plate',
+  'Macro RGB Trinitron subpixel',
   '2x4 Braille emerald terminal',
   'Cyan honeycomb hex OLED'
 ];
@@ -34,6 +41,8 @@ export const FinishPanel: React.FC = () => {
     deleteCustomFinish,
     palette,
     setPalette,
+    motion,
+    setMotion,
     getShareUrl
   } = useDetent();
 
@@ -120,6 +129,8 @@ export const FinishPanel: React.FC = () => {
     a.click();
   };
 
+  const activePulse: MatrixPulseMode = motion.matrixPulse ?? 'shimmer';
+
   return (
     <div className="space-y-3">
       <div>
@@ -134,7 +145,7 @@ export const FinishPanel: React.FC = () => {
         {(
           [
             ['presets', '12 Mats'],
-            ['stack', 'Stack · 864'],
+            ['stack', 'Stack · 918'],
             ['forge', '+ Forge']
           ] as Array<[FinishTab, string]>
         ).map(([id, lbl]) => (
@@ -193,7 +204,7 @@ export const FinishPanel: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: COMPOSABLE 3-SLOT FINISH STACK (9 Base x 8 Screen x 6 Post = 432 looks!) */}
+      {/* TAB 2: COMPOSABLE 3-SLOT FINISH STACK (9 Base x 17 Screen x 6 Post = 918 looks!) */}
       {tab === 'stack' && (
         <div className="space-y-2.5">
           <div className="space-y-1">
@@ -222,7 +233,7 @@ export const FinishPanel: React.FC = () => {
 
           <div className="space-y-1">
             <span className="text-[11px] font-medium block" style={{ color: 'var(--st-muted)' }}>
-              2 · Graphic Screen (8)
+              2 · Graphic Screen (17)
             </span>
             <div className="grid grid-cols-2 gap-1">
               {SCREEN_OPERATORS.map((s) => (
@@ -466,6 +477,38 @@ export const FinishPanel: React.FC = () => {
                   className="w-3.5 h-3.5 rounded-full -ml-1.5"
                   style={{ background: p.c2, boxShadow: '0 0 0 1.5px var(--st-bg)' }}
                 />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Live Matrix Pulse Wave Mode (whole-cell shimmer / radar / ripple across LED & OLED styles) */}
+      <div className="space-y-1.5 pt-2 border-t" style={{ borderColor: 'var(--st-rim)' }}>
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-medium" style={{ color: 'var(--st-muted)' }}>
+            Matrix Pulse
+          </span>
+          <span className="text-[11px]" style={{ color: 'var(--st-muted)' }}>
+            {activePulse === 'off' ? 'Static' : 'Live cells'}
+          </span>
+        </div>
+        <div className="grid grid-cols-4 gap-1 p-0.5 rounded-xl" style={{ background: 'var(--st-subtle)' }}>
+          {PULSE_MODES.map((m) => {
+            const on = activePulse === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                data-pulse-mode={m.id}
+                onClick={() => setMotion((prev) => ({ ...prev, matrixPulse: m.id }))}
+                className="tactile h-7 rounded-lg text-[11px] font-medium cursor-pointer"
+                style={{
+                  backgroundColor: on ? 'var(--st-accent)' : 'transparent',
+                  color: on ? 'var(--st-accent-ink)' : 'var(--st-muted)'
+                }}
+              >
+                {m.label}
               </button>
             );
           })}

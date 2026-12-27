@@ -11,7 +11,7 @@ export type CanvasBackdrop = 'dark' | 'light' | 'tinted';
 
 export type CharmSelection = 'cycle' | 'keycap' | 'knob' | 'capsule' | 'starburst' | 'shield';
 
-// Tier 1 Composable 3-Slot Finish Stack: 9 Base x 16 Screen x 6 Post = 864 looks!
+// Tier 1 Composable 3-Slot Finish Stack: 9 Base x 17 Screen x 6 Post = 918 looks!
 export type BaseOperator =
   | 'editorial'
   | 'toon'
@@ -38,8 +38,10 @@ export type ScreenOperator =
   | 'blocks'
   | 'braille'
   | 'perf'
-  | 'segments';
+  | 'segments'
+  | 'subpixel';
 export type PostOperator = 'crisp' | 'paper' | 'bleed' | 'scanline' | 'phosphor' | 'register';
+export type MatrixPulseMode = 'shimmer' | 'radar' | 'ripple' | 'off';
 
 export interface FinishParams {
   density: number;      // 20..92 (dot/pixel/line pitch)
@@ -159,6 +161,7 @@ export interface MotionState {
   speed: number;    // 0.05..1.0
   tilt: number;     // -75..75 deg
   agentState: AgentState;
+  matrixPulse?: MatrixPulseMode;
 }
 
 export type KitElementId = 'kit' | 'button' | 'toggle' | 'card';
