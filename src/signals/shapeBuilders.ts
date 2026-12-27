@@ -127,6 +127,7 @@ export function createDefaultPixelPad(): PixelPadState {
   return {
     size: 9,
     symmetry: 'radial4',
+    tool: 'draw',
     activeGroup: 'A',
     cells: buildPixelStamp('pinwheel', 9),
     gap: 0.022,
@@ -289,6 +290,9 @@ export function buildRibbonPolygon(rawPts: Pt[], halfW: number): Pt[] {
 }
 
 export function getSymmetricStrokeCopies(pts: Pt[], symmetry: SketchSymmetry): Pt[][] {
+  if (symmetry === 'single') {
+    return [pts];
+  }
   if (symmetry === 'mirror') {
     return [
       pts,
@@ -304,6 +308,111 @@ export function getSymmetricStrokeCopies(pts: Pt[], symmetry: SketchSymmetry): P
     out.push(pts.map(([x, y]) => [x * ca - y * sa, x * sa + y * ca] as Pt));
   }
   return out;
+}
+
+function distPtToSegment(p: Pt, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len2 = dx * dx + dy * dy;
+  if (len2 < 1e-8) return Math.hypot(p[0] - a[0], p[1] - a[1]);
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+
+function densifyStroke(pts: Pt[], maxStep = 0.026): Pt[] {
+  if (pts.length <= 1) return pts;
+  const out: Pt[] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (d > maxStep) {
+      const steps = Math.ceil(d / maxStep);
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        out.push([
+          Number((a[0] + (b[0] - a[0]) * t).toFixed(3)),
+          Number((a[1] + (b[1] - a[1]) * t).toFixed(3))
+        ]);
+      }
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+let eraseFragSeq = 0;
+
+/**
+ * True brush eraser for Sketch mode: carves away only the portion of any stroke
+ * swept by the circular eraser segment [fromPt -> toPt], splitting remaining runs cleanly.
+ * Automatically mirrors/rotates the eraser across symmetry folds when symmetry !== 'single'.
+ */
+export function eraseSketchStrokes(
+  strokes: SketchStroke[],
+  fromPt: Pt,
+  toPt: Pt,
+  eraseRadius: number,
+  symmetry: SketchSymmetry
+): { strokes: SketchStroke[]; changed: boolean } {
+  const segCopies = getSymmetricStrokeCopies([fromPt, toPt], symmetry);
+  let changed = false;
+  const next: SketchStroke[] = [];
+
+  for (const st of strokes) {
+    if (!st.pts.length) continue;
+    const hitR = eraseRadius + st.width * 0.28;
+
+    // Single dot stroke
+    if (st.pts.length === 1) {
+      const p = st.pts[0];
+      const hit = segCopies.some(([a, b]) => distPtToSegment(p, a, b) <= hitR);
+      if (hit) {
+        changed = true;
+      } else {
+        next.push(st);
+      }
+      continue;
+    }
+
+    const dense = densifyStroke(st.pts);
+    let hitAny = false;
+    const runs: Pt[][] = [];
+    let curRun: Pt[] = [];
+
+    for (const p of dense) {
+      const hit = segCopies.some(([a, b]) => distPtToSegment(p, a, b) <= hitR);
+      if (hit) {
+        hitAny = true;
+        if (curRun.length >= 2) {
+          runs.push(curRun);
+        }
+        curRun = [];
+      } else {
+        curRun.push(p);
+      }
+    }
+    if (curRun.length >= 2) {
+      runs.push(curRun);
+    }
+
+    if (!hitAny) {
+      next.push(st);
+    } else {
+      changed = true;
+      for (const run of runs) {
+        eraseFragSeq += 1;
+        next.push({
+          id: `${st.id}-e${eraseFragSeq}`,
+          group: st.group,
+          width: st.width,
+          pts: run
+        });
+      }
+    }
+  }
+
+  return { strokes: changed ? next : strokes, changed };
 }
 
 export type SketchStarterId = 'petals' | 'turbine' | 'orbits';
@@ -370,6 +479,7 @@ export function createDefaultSymmetrySketch(): SymmetrySketchState {
   const starter = buildSketchStarter('turbine');
   return {
     symmetry: starter.symmetry,
+    tool: 'draw',
     activeGroup: 'A',
     strokeWidth: 0.078,
     depth: 0.28,
@@ -385,7 +495,7 @@ export function sketchToPolygons(sketch: SymmetrySketchState): { polysA: Pt[][];
     if (!stroke.pts.length) continue;
     const smooth = smoothStrokePoints(stroke.pts);
     const copies = getSymmetricStrokeCopies(smooth, sketch.symmetry);
-    const halfW = Math.max(0.025, Math.min(0.16, stroke.width * 0.5));
+    const halfW = Math.max(0.018, Math.min(0.16, stroke.width * 0.5));
     for (const copy of copies) {
       const poly = buildRibbonPolygon(copy, halfW);
       if (poly.length >= 3) {

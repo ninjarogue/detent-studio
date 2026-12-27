@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, Download, Sparkles, Undo2, X, Video, Wand2 } from 'lucide-react';
+import { Check, Copy, Download, Eraser, Pencil, Sparkles, Undo2, X, Video, Wand2 } from 'lucide-react';
 import { useDetent } from '../core/store';
 import { CURATED_FINISHES, computeRuntimeBudget } from '../core/finishes';
 import { CURATED_PALETTES } from '../core/palettes';
@@ -483,7 +483,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
 
             {shapeTab === 'pixel' && (
               <div className="space-y-2">
-                {/* Grid Size (7x7 / 9x9) + Layer A/B + Symmetry + Undo/Clear */}
+                {/* Grid Size (7x7 / 9x9) + Layer A/B + Eraser + Symmetry + Undo/Clear */}
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-1">
                     {([7, 9] as const).map((sz) => (
@@ -500,7 +500,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                             cells: buildPixelStamp('pinwheel', sz)
                           }));
                         }}
-                        className="tactile h-6 px-2 rounded-md text-[11px] font-medium cursor-pointer"
+                        className="tactile h-6 px-1.5 rounded-md text-[11px] font-medium cursor-pointer"
                         style={{
                           background: pixelPad.size === sz ? 'var(--st-accent)' : 'var(--st-subtle)',
                           color: pixelPad.size === sz ? 'var(--st-accent-ink)' : 'var(--st-muted)'
@@ -509,30 +509,52 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                         {sz}×{sz}
                       </button>
                     ))}
-                    {(['A', 'B'] as const).map((gk) => (
-                      <button
-                        key={gk}
-                        type="button"
-                        onClick={() => setPixelPad((p) => ({ ...p, activeGroup: gk }))}
-                        className="tactile w-6 h-6 rounded-md text-[11px] font-semibold cursor-pointer flex items-center justify-center"
-                        style={{
-                          background: pixelPad.activeGroup === gk ? 'var(--st-subtle-hover)' : 'var(--st-subtle)',
-                          border:
-                            pixelPad.activeGroup === gk
+                    {(['A', 'B'] as const).map((gk) => {
+                      const on = (pixelPad.tool ?? 'draw') === 'draw' && pixelPad.activeGroup === gk;
+                      return (
+                        <button
+                          key={gk}
+                          type="button"
+                          onClick={() => setPixelPad((p) => ({ ...p, tool: 'draw', activeGroup: gk }))}
+                          className="tactile w-6 h-6 rounded-md text-[11px] font-semibold cursor-pointer flex items-center justify-center"
+                          style={{
+                            background: on ? 'var(--st-subtle-hover)' : 'var(--st-subtle)',
+                            border: on
                               ? `1.5px solid ${gk === 'A' ? palette.c1 : palette.c2}`
                               : '1px solid transparent',
-                          color: 'var(--st-ink)'
-                        }}
-                        title={`Paint Layer ${gk}`}
-                      >
-                        {gk}
-                      </button>
-                    ))}
+                            color: 'var(--st-ink)'
+                          }}
+                          title={`Paint Layer ${gk}`}
+                        >
+                          {gk}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      data-px-tool="erase"
+                      onClick={() =>
+                        setPixelPad((p) => ({
+                          ...p,
+                          tool: (p.tool ?? 'draw') === 'erase' ? 'draw' : 'erase'
+                        }))
+                      }
+                      className="tactile w-6 h-6 rounded-md flex items-center justify-center cursor-pointer"
+                      style={{
+                        background: (pixelPad.tool ?? 'draw') === 'erase' ? 'var(--st-accent)' : 'var(--st-subtle)',
+                        color: (pixelPad.tool ?? 'draw') === 'erase' ? 'var(--st-accent-ink)' : 'var(--st-muted)'
+                      }}
+                      title="Erase blocks"
+                      aria-label="Erase pixel blocks"
+                    >
+                      <Eraser size={12} />
+                    </button>
                   </div>
 
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      data-px-sym={pixelPad.symmetry}
                       onClick={() =>
                         setPixelPad((p) => ({
                           ...p,
@@ -544,11 +566,11 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                                 : 'radial4'
                         }))
                       }
-                      className="tactile h-6 px-2 rounded-md text-[11px] font-medium cursor-pointer"
+                      className="tactile h-6 px-1.5 rounded-md text-[10.5px] font-medium cursor-pointer whitespace-nowrap shrink-0"
                       style={{ background: 'var(--st-subtle)', color: 'var(--st-ink)' }}
-                      title="Cycle symmetry: 4× Radial, 2× Mirror, Off"
+                      title="Cycle symmetry: 4× Spin, Mirror, Single"
                     >
-                      {pixelPad.symmetry === 'radial4' ? '4× Spin' : pixelPad.symmetry === 'mirror' ? '2× Mirror' : '1× Off'}
+                      {pixelPad.symmetry === 'radial4' ? '4×' : pixelPad.symmetry === 'mirror' ? 'Mirror' : 'Single'}
                     </button>
                     <button
                       type="button"
@@ -608,7 +630,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                       onClick={() => {
                         pushPixelUndo();
                         setFormId('pixel-pad');
-                        setPixelPad((p) => ({ ...p, cells: buildPixelStamp(id, p.size) }));
+                        setPixelPad((p) => ({ ...p, tool: 'draw', cells: buildPixelStamp(id, p.size) }));
                       }}
                       className="tactile tactile-subtle h-6 rounded-lg text-[10.5px] font-medium cursor-pointer"
                       style={{ background: 'var(--st-subtle)', color: 'var(--st-ink)' }}
@@ -645,14 +667,15 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
 
             {shapeTab === 'sketch' && (
               <div className="space-y-2">
-                {/* Symmetry Folds (Mirror / 4x / 6x / 8x) */}
-                <div className="grid grid-cols-4 gap-1">
+                {/* Cursor Symmetry: Single (freehand writing) | Mirror | 4x | 6x | 8x */}
+                <div className="grid grid-cols-5 gap-1">
                   {(
                     [
-                      ['mirror', '2× Mirror'],
-                      ['rot4', '4× Spin'],
-                      ['rot6', '6× Spin'],
-                      ['rot8', '8× Spin']
+                      ['single', 'Single'],
+                      ['mirror', 'Mirror'],
+                      ['rot4', '4×'],
+                      ['rot6', '6×'],
+                      ['rot8', '8×']
                     ] as Array<[SketchSymmetry, string]>
                   ).map(([sym, lbl]) => (
                     <button
@@ -668,57 +691,74 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                         background: sketch.symmetry === sym ? 'var(--st-accent)' : 'var(--st-subtle)',
                         color: sketch.symmetry === sym ? 'var(--st-accent-ink)' : 'var(--st-muted)'
                       }}
+                      title={
+                        sym === 'single'
+                          ? 'Single cursor — freehand drawing & characters'
+                          : sym === 'mirror'
+                            ? '2× Horizontal Mirror'
+                            : `${lbl} Radial Spin`
+                      }
                     >
                       {lbl}
                     </button>
                   ))}
                 </div>
 
-                {/* Layer A/B + Starters + Undo/Clear */}
+                {/* Draw / Erase Tool + Layer A/B + Undo / Clear */}
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-1">
-                    {(['A', 'B'] as const).map((gk) => (
+                    <div className="flex items-center gap-0.5 p-0.5 rounded-lg" style={{ background: 'var(--st-subtle)' }}>
                       <button
-                        key={gk}
                         type="button"
-                        onClick={() => setSketch((s) => ({ ...s, activeGroup: gk }))}
-                        className="tactile w-6 h-6 rounded-md text-[11px] font-semibold cursor-pointer flex items-center justify-center"
+                        data-sk-tool="draw"
+                        onClick={() => setSketch((s) => ({ ...s, tool: 'draw' }))}
+                        className="tactile h-6 px-2 rounded-md text-[11px] font-medium cursor-pointer flex items-center gap-1"
                         style={{
-                          background: sketch.activeGroup === gk ? 'var(--st-subtle-hover)' : 'var(--st-subtle)',
-                          border:
-                            sketch.activeGroup === gk
+                          background: (sketch.tool ?? 'draw') === 'draw' ? 'var(--st-accent)' : 'transparent',
+                          color: (sketch.tool ?? 'draw') === 'draw' ? 'var(--st-accent-ink)' : 'var(--st-muted)'
+                        }}
+                        title="Draw strokes"
+                      >
+                        <Pencil size={11} />
+                        Draw
+                      </button>
+                      <button
+                        type="button"
+                        data-sk-tool="erase"
+                        onClick={() => setSketch((s) => ({ ...s, tool: 'erase' }))}
+                        className="tactile h-6 px-2 rounded-md text-[11px] font-medium cursor-pointer flex items-center gap-1"
+                        style={{
+                          background: (sketch.tool ?? 'draw') === 'erase' ? 'var(--st-accent)' : 'transparent',
+                          color: (sketch.tool ?? 'draw') === 'erase' ? 'var(--st-accent-ink)' : 'var(--st-muted)'
+                        }}
+                        title="Brush eraser (or right-click drag)"
+                      >
+                        <Eraser size={11} />
+                        Erase
+                      </button>
+                    </div>
+
+                    {(['A', 'B'] as const).map((gk) => {
+                      const on = (sketch.tool ?? 'draw') === 'draw' && sketch.activeGroup === gk;
+                      return (
+                        <button
+                          key={gk}
+                          type="button"
+                          onClick={() => setSketch((s) => ({ ...s, tool: 'draw', activeGroup: gk }))}
+                          className="tactile w-6 h-6 rounded-md text-[11px] font-semibold cursor-pointer flex items-center justify-center"
+                          style={{
+                            background: on ? 'var(--st-subtle-hover)' : 'var(--st-subtle)',
+                            border: on
                               ? `1.5px solid ${gk === 'A' ? palette.c1 : palette.c2}`
                               : '1px solid transparent',
-                          color: 'var(--st-ink)'
-                        }}
-                        title={`Draw Layer ${gk}`}
-                      >
-                        {gk}
-                      </button>
-                    ))}
-                    {(
-                      [
-                        ['turbine', 'Turbine'],
-                        ['petals', 'Petals'],
-                        ['orbits', 'Orbits']
-                      ] as Array<[SketchStarterId, string]>
-                    ).map(([sid, lbl]) => (
-                      <button
-                        key={sid}
-                        type="button"
-                        data-sk-starter={sid}
-                        onClick={() => {
-                          pushSketchUndo();
-                          setFormId('symmetry-sketch');
-                          const st = buildSketchStarter(sid);
-                          setSketch((s) => ({ ...s, symmetry: st.symmetry, strokes: st.strokes }));
-                        }}
-                        className="tactile tactile-subtle h-6 px-1.5 rounded-md text-[10.5px] font-medium cursor-pointer"
-                        style={{ background: 'var(--st-subtle)', color: 'var(--st-ink)' }}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
+                            color: 'var(--st-ink)'
+                          }}
+                          title={`Draw Layer ${gk}`}
+                        >
+                          {gk}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <div className="flex items-center gap-1">
@@ -732,8 +772,8 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                       }}
                       className="tactile w-6 h-6 rounded-md flex items-center justify-center cursor-pointer tactile-subtle"
                       style={{ color: 'var(--st-muted)' }}
-                      title="Undo Stroke"
-                      aria-label="Undo stroke"
+                      title="Undo"
+                      aria-label="Undo sketch edit"
                     >
                       <Undo2 size={12} />
                     </button>
@@ -763,12 +803,39 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                   }}
                 />
 
+                {/* Quick Sketch Starters */}
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ['turbine', 'Turbine'],
+                      ['petals', 'Petals'],
+                      ['orbits', 'Orbits']
+                    ] as Array<[SketchStarterId, string]>
+                  ).map(([sid, lbl]) => (
+                    <button
+                      key={sid}
+                      type="button"
+                      data-sk-starter={sid}
+                      onClick={() => {
+                        pushSketchUndo();
+                        setFormId('symmetry-sketch');
+                        const st = buildSketchStarter(sid);
+                        setSketch((s) => ({ ...s, tool: 'draw', symmetry: st.symmetry, strokes: st.strokes }));
+                      }}
+                      className="tactile tactile-subtle h-6 rounded-lg text-[10.5px] font-medium cursor-pointer"
+                      style={{ background: 'var(--st-subtle)', color: 'var(--st-ink)' }}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="grid grid-cols-2 gap-1.5">
                   <OpticSlider
                     compact
-                    label="Stroke"
+                    label={(sketch.tool ?? 'draw') === 'erase' ? 'Eraser' : 'Stroke'}
                     value={sketch.strokeWidth}
-                    min={0.04}
+                    min={0.035}
                     max={0.16}
                     step={0.005}
                     displayValue={`${Math.round(sketch.strokeWidth * 100)}`}

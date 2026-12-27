@@ -60,14 +60,22 @@ export const PixelPadCanvas: React.FC<PixelPadCanvasProps> = ({
     [pad.size, pad.symmetry, onChangePad]
   );
 
+  const isEraseTool = (pad.tool ?? 'draw') === 'erase';
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
     const hit = hitTestCell(e.clientX, e.clientY);
     if (!hit) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const [r, c] = hit;
     const key = `${r}:${c}`;
     const existing = pad.cells[key];
-    const mode: 'paint' | 'erase' = existing === pad.activeGroup ? 'erase' : 'paint';
+    const mode: 'paint' | 'erase' =
+      isEraseTool || e.button === 2
+        ? 'erase'
+        : existing === pad.activeGroup
+          ? 'erase'
+          : 'paint';
     paintModeRef.current = mode;
     lastCellRef.current = null;
     onPushUndo();
@@ -113,6 +121,7 @@ export const PixelPadCanvas: React.FC<PixelPadCanvasProps> = ({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onPointerLeave={() => setHoverKey(null)}
+      onContextMenu={(e) => e.preventDefault()}
       className="relative w-full max-w-[178px] md:max-w-[236px] mx-auto aspect-square rounded-2xl p-1.5 md:p-2 touch-none cursor-crosshair select-none"
       style={{
         background: 'var(--st-grid-bg)',
@@ -148,13 +157,18 @@ export const PixelPadCanvas: React.FC<PixelPadCanvasProps> = ({
                     : grp === 'B'
                       ? palette.c2
                       : isPreview
-                        ? 'var(--st-subtle-hover)'
+                        ? isEraseTool
+                          ? 'rgba(244, 63, 94, 0.14)'
+                          : 'var(--st-subtle-hover)'
                         : 'var(--st-subtle)',
-                border: grp
-                  ? '1px solid rgba(0,0,0,0.22)'
-                  : isPreview
-                    ? '1px solid var(--st-rim-bright)'
-                    : '1px solid var(--st-rim)',
+                border:
+                  isPreview && isEraseTool
+                    ? '1.5px solid #f43f5e'
+                    : grp
+                      ? '1px solid rgba(0,0,0,0.22)'
+                      : isPreview
+                        ? '1px solid var(--st-rim-bright)'
+                        : '1px solid var(--st-rim)',
                 transform: grp ? 'scale(0.96)' : 'scale(1)'
               }}
             >

@@ -96,17 +96,19 @@ export type SculptFormId =
   | 'custom-svg';
 
 export type PixelSymmetry = 'off' | 'mirror' | 'radial4';
+export type SculptTool = 'draw' | 'erase';
 
 export interface PixelPadState {
   size: 7 | 9;
   symmetry: PixelSymmetry;
+  tool?: SculptTool;
   activeGroup: 'A' | 'B';
   cells: Record<string, 'A' | 'B'>;
   gap: number;
   depth: number;
 }
 
-export type SketchSymmetry = 'mirror' | 'rot4' | 'rot6' | 'rot8';
+export type SketchSymmetry = 'single' | 'mirror' | 'rot4' | 'rot6' | 'rot8';
 
 export interface SketchStroke {
   id: string;
@@ -117,6 +119,7 @@ export interface SketchStroke {
 
 export interface SymmetrySketchState {
   symmetry: SketchSymmetry;
+  tool?: SculptTool;
   activeGroup: 'A' | 'B';
   strokeWidth: number;
   depth: number;
