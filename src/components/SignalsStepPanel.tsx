@@ -53,11 +53,11 @@ const STUDIO_LOOKS: Array<{
   backdrop: 'dark' | 'light' | 'tinted';
   dot: string;
 }> = [
-  { name: 'LED OLED',   finishId: 'led-matrix',       paletteId: 'mono',       backdrop: 'dark',   dot: '#a8d5e5' },
-  { name: 'Ice Glass',  finishId: 'glossy-glass',     paletteId: 'ice-glass',  backdrop: 'tinted', dot: '#7dc5e6' },
-  { name: 'Sage Clay',  finishId: 'mottled-clay',     paletteId: 'sage-clay',  backdrop: 'tinted', dot: '#6b9470' },
-  { name: 'Teenage',    finishId: 'editorial-vector', paletteId: 'te-orange',  backdrop: 'tinted', dot: '#ff5500' },
-  { name: 'Terracotta', finishId: 'mottled-clay',     paletteId: 'terracotta', backdrop: 'tinted', dot: '#de8363' }
+  { name: 'LED OLED',     finishId: 'led-matrix',    paletteId: 'mono',      backdrop: 'dark',  dot: '#a8d5e5' },
+  { name: 'Block Amber',  finishId: 'block-shade',   paletteId: 'te-orange', backdrop: 'dark',  dot: '#ff5500' },
+  { name: 'Perf Solid',   finishId: 'perf-solid',    paletteId: 'te-orange', backdrop: 'light', dot: '#f5f4ef' },
+  { name: 'Braille Code', finishId: 'braille-dots',  paletteId: 'emerald',   backdrop: 'dark',  dot: '#10b981' },
+  { name: 'Hex Cyan',     finishId: 'hex-matrix',    paletteId: 'cyan',      backdrop: 'dark',  dot: '#06b6d4' }
 ];
 
 const BEHAVIORS: Array<{ id: MotionBehavior; name: string }> = [

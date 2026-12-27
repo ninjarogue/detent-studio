@@ -11,7 +11,7 @@ export type CanvasBackdrop = 'dark' | 'light' | 'tinted';
 
 export type CharmSelection = 'cycle' | 'keycap' | 'knob' | 'capsule' | 'starburst' | 'shield';
 
-// Tier 1 Composable 3-Slot Finish Stack: 9 Base x 8 Screen x 6 Post = 432 looks!
+// Tier 1 Composable 3-Slot Finish Stack: 9 Base x 16 Screen x 6 Post = 864 looks!
 export type BaseOperator =
   | 'editorial'
   | 'toon'
@@ -30,7 +30,15 @@ export type ScreenOperator =
   | 'led'
   | 'engrave'
   | 'hatch'
-  | 'riso';
+  | 'riso'
+  | 'sqled'
+  | 'hexgrid'
+  | 'louvers'
+  | 'cross'
+  | 'blocks'
+  | 'braille'
+  | 'perf'
+  | 'segments';
 export type PostOperator = 'crisp' | 'paper' | 'bleed' | 'scanline' | 'phosphor' | 'register';
 
 export interface FinishParams {

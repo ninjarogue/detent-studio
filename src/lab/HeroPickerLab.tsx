@@ -76,12 +76,12 @@ const CANDIDATES: HeroCandidateSpec[] = [
 ];
 
 const QUICK_FINISH_IDS = [
-  'editorial-vector',
-  'cad-wire',
   'led-matrix',
-  'soft-aura',
-  'bayer-dither',
-  'risograph'
+  'pixel-oled',
+  'perf-solid',
+  'tile-monolith',
+  'block-shade',
+  'braille-dots'
 ];
 
 const BASE_GRID_DEFAULTS: GridState = {

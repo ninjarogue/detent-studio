@@ -28,8 +28,8 @@ export const BottomDock: React.FC = () => {
   } = useDetent();
   const budget = computeRuntimeBudget(finish, palette);
 
-  // Show up to 2 saved custom finishes + top 6 curated finishes in the instant bottom switcher
-  const dockFinishes = [...customFinishes.slice(0, 2), ...CURATED_FINISHES.slice(0, 6)];
+  // Show up to 2 saved custom finishes + all 12 curated matrix finishes in the instant bottom switcher
+  const dockFinishes = [...customFinishes.slice(0, 2), ...CURATED_FINISHES];
   const activeStepLabel = STEP_SHORT_LABELS[studio === 'signals' ? signalsStep : kitStep] || 'Edit';
 
   return (
@@ -91,8 +91,8 @@ export const BottomDock: React.FC = () => {
         </div>
       </div>
 
-      {/* Quick Finish Switcher Pill (Horizontal touch-scroll rail on mobile) */}
-      <div className="pointer-events-auto hud-glass rounded-full p-1 flex items-center gap-0.5 max-w-full overflow-x-auto hud-scroll hud-rail">
+      {/* Quick Finish Switcher Pill (Horizontal touch-scroll rail showing all 12 matrix finishes) */}
+      <div className="pointer-events-auto hud-glass rounded-full p-1 flex items-center gap-0.5 max-w-full md:max-w-[min(760px,calc(100vw-460px))] overflow-x-auto hud-scroll hud-rail">
         {dockFinishes.map((f) => {
           const on = finish.id === f.id;
           return (

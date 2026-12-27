@@ -17,10 +17,10 @@ import type { FinishSpec } from '../core/types';
 type FinishTab = 'presets' | 'stack' | 'forge';
 
 const FORGE_IDEAS = [
-  'Iridescent lavender cel bevel',
-  'Mottled sage ceramic clay',
-  'Glossy ice-blue cel glass',
-  '1978 Sony Trinitron phosphor'
+  'OpenCode amber block shade',
+  'Braun perforated matte plate',
+  '2x4 Braille emerald terminal',
+  'Cyan honeycomb hex OLED'
 ];
 
 export const FinishPanel: React.FC = () => {
@@ -123,9 +123,9 @@ export const FinishPanel: React.FC = () => {
   return (
     <div className="space-y-3">
       <div>
-        <h2 className="text-sm font-semibold tracking-tight">Surface Finish</h2>
+        <h2 className="text-sm font-semibold tracking-tight">Matrix Materials</h2>
         <p className="text-xs mt-0.5" style={{ color: 'var(--st-muted)' }}>
-          {finish.base} · {finish.screen} · {finish.post} — synced across both studios
+          {finish.base} · {finish.screen} · {finish.post} — 12 hardware finishes
         </p>
       </div>
 
@@ -133,8 +133,8 @@ export const FinishPanel: React.FC = () => {
       <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl" style={{ background: 'var(--st-subtle)' }}>
         {(
           [
-            ['presets', 'Presets'],
-            ['stack', 'Stack · 432'],
+            ['presets', '12 Mats'],
+            ['stack', 'Stack · 864'],
             ['forge', '+ Forge']
           ] as Array<[FinishTab, string]>
         ).map(([id, lbl]) => (

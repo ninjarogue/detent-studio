@@ -95,7 +95,7 @@ async function handleAiFinish(prompt: string, apiKey?: string): Promise<Response
 {
   "name": "2-3 word crisp title",
   "base": one of ["editorial","toon","wire","aura","grain","mist","iridescent","glass","clay"],
-  "screen": one of ["none","halftone","bayer","bluenoise","led","engrave","hatch","riso"],
+  "screen": one of ["none","halftone","bayer","bluenoise","led","engrave","hatch","riso","sqled","hexgrid","louvers","cross","blocks","braille","perf","segments"],
   "post": one of ["crisp","paper","bleed","scanline","phosphor","register"],
   "density": integer 24..88,
   "edgeStrength": float 0.2..1.0,

@@ -57,7 +57,15 @@ const SCREEN_IDX: Record<ScreenOperator, number> = {
   led: 4,
   engrave: 5,
   hatch: 6,
-  riso: 7
+  riso: 7,
+  sqled: 8,
+  hexgrid: 9,
+  louvers: 10,
+  cross: 11,
+  blocks: 12,
+  braille: 13,
+  perf: 14,
+  segments: 15
 };
 
 const POST_IDX: Record<PostOperator, number> = {
@@ -490,38 +498,145 @@ void main() {
   vec3 baseCol = baseTex.rgb;
   float baseA = baseTex.a;
 
-  // Special straight-alpha LED Matrix path (ZERO white bleed, exact cell sampling!)
-  if (uScreen == 4) {
-    vec2 cellIdx = floor(logicalPx / cellPx);
-    vec2 cellLocal = fract(logicalPx / cellPx) - 0.5;
-    vec2 cellCenterUv = clamp(((cellIdx + 0.5) * cellPx * uDpr) / max(uRes, vec2(1.0)), 0.0, 1.0);
-    vec4 cellSample = texture(uColTex, cellCenterUv);
+  // Discrete straight-alpha Matrix Display paths (ZERO white bleed, exact cell sampling!)
+  // 4=LED Matrix, 8=Pixel OLED, 9=Hex Matrix, 10=VFD Bars, 11=Plus Reticle, 12=Block Shade, 13=Braille 2x4
+  if (uScreen == 4 || (uScreen >= 8 && uScreen <= 13)) {
+    vec2 cellPitch = vec2(cellPx);
+    if (uScreen == 10) {
+      cellPitch = vec2(cellPx * 1.62, max(3.6, cellPx * 0.72));
+    } else if (uScreen == 13) {
+      cellPitch = vec2(cellPx * 1.18, cellPx * 1.92);
+    }
 
-    float dist = length(cellLocal);
+    vec2 cellLocal = vec2(0.0);
+    vec2 cellCenterUv = vUv;
+    float hexMetric = 0.0;
+
+    if (uScreen == 9) {
+      // Exact pointy-top hexagonal lattice (honeycomb micro-LED cells)
+      float hScale = cellPx * 1.18;
+      vec2 pHex = logicalPx / hScale;
+      vec2 rHex = vec2(1.0, 1.7320508);
+      vec2 hHalf = rHex * 0.5;
+      vec2 aHex = mod(pHex, rHex) - hHalf;
+      vec2 bHex = mod(pHex - hHalf, rHex) - hHalf;
+      vec2 gv = (dot(aHex, aHex) < dot(bHex, bHex)) ? aHex : bHex;
+      vec2 hexCenterPx = (pHex - gv) * hScale;
+      cellCenterUv = clamp((hexCenterPx * uDpr) / max(uRes, vec2(1.0)), 0.0, 1.0);
+      cellLocal = gv;
+      vec2 ap = abs(gv);
+      hexMetric = max(ap.x, dot(ap, vec2(0.5, 0.8660254)));
+    } else {
+      vec2 cellIdx = floor(logicalPx / cellPitch);
+      cellLocal = fract(logicalPx / cellPitch) - 0.5;
+      cellCenterUv = clamp(((cellIdx + 0.5) * cellPitch * uDpr) / max(uRes, vec2(1.0)), 0.0, 1.0);
+    }
+
+    vec4 cellSample = texture(uColTex, cellCenterUv);
     vec3 outRgb = vec3(0.0);
     float outA = 0.0;
 
     if (cellSample.a > 0.35) {
       float cLum = clamp((luma(cellSample.rgb) - 0.46) * uContrast + 0.54, 0.0, 1.0);
-      // Diode brightness/size responds to surface lighting & crisp OLED dot gradation
       float ledOn = smoothstep(0.06, 0.88, cLum);
-      float diodeR = mix(0.18, 0.41, ledOn);
-      float litMask = 1.0 - smoothstep(diodeR - 0.045, diodeR + 0.032, dist);
-      float socketMask = 1.0 - smoothstep(0.35, 0.42, dist);
+      float litMask = 0.0;
+      float socketMask = 0.0;
+      float dome = 0.0;
 
-      // Subtle dark diode housing on dark OLED panels, razor-crisp glowing diode core!
+      if (uScreen == 4) {
+        // 4: Classic Circular OLED LED Matrix (preserved!)
+        float dist = length(cellLocal);
+        float diodeR = mix(0.18, 0.41, ledOn);
+        litMask = 1.0 - smoothstep(diodeR - 0.045, diodeR + 0.032, dist);
+        socketMask = 1.0 - smoothstep(0.35, 0.42, dist);
+        dome = exp(-dot(cellLocal - vec2(-0.07, 0.08), cellLocal - vec2(-0.07, 0.08)) * 42.0);
+      } else if (uScreen == 8) {
+        // 8: Pixel OLED (dense rounded-square micro-tiles — slightly fuller/more solid!)
+        float tileH = mix(0.26, 0.455, ledOn);
+        float rad = 0.095;
+        vec2 q = abs(cellLocal) - vec2(max(0.02, tileH - rad));
+        float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+        litMask = 1.0 - smoothstep(-0.028, 0.024, sd);
+        vec2 qs = abs(cellLocal) - vec2(0.36);
+        float sds = length(max(qs, 0.0)) + min(max(qs.x, qs.y), 0.0) - 0.08;
+        socketMask = 1.0 - smoothstep(-0.02, 0.025, sds);
+        dome = smoothstep(0.35, -0.35, cellLocal.x - cellLocal.y) * 0.55;
+      } else if (uScreen == 9) {
+        // 9: Hex Honeycomb Matrix
+        float hexR = mix(0.23, 0.445, ledOn);
+        litMask = 1.0 - smoothstep(hexR - 0.035, hexR + 0.026, hexMetric);
+        socketMask = 1.0 - smoothstep(0.41, 0.46, hexMetric);
+        dome = smoothstep(0.32, -0.32, cellLocal.x - cellLocal.y) * 0.50;
+      } else if (uScreen == 10) {
+        // 10: VFD Horizontal Segmented Light Bars
+        vec2 barSize = vec2(mix(0.34, 0.435, ledOn), mix(0.15, 0.35, ledOn));
+        vec2 qb = abs(cellLocal) - max(barSize - vec2(0.06), vec2(0.01));
+        float sdb = length(max(qb, 0.0)) + min(max(qb.x, qb.y), 0.0) - 0.06;
+        litMask = 1.0 - smoothstep(-0.025, 0.025, sdb);
+        vec2 qbs = abs(cellLocal) - vec2(0.38, 0.28);
+        float sdbs = length(max(qbs, 0.0)) + min(max(qbs.x, qbs.y), 0.0) - 0.05;
+        socketMask = 1.0 - smoothstep(-0.02, 0.025, sdbs);
+        dome = exp(-cellLocal.y * cellLocal.y * 36.0) * 0.65;
+      } else if (uScreen == 11) {
+        // 11: Plus Reticle (+ crosshair micro-diode matrix)
+        float armLen = mix(0.18, 0.43, ledOn);
+        float armThk = mix(0.065, 0.135, ledOn);
+        float dH = max(abs(cellLocal.x) - armLen, abs(cellLocal.y) - armThk);
+        float dV = max(abs(cellLocal.y) - armLen, abs(cellLocal.x) - armThk);
+        float dCross = min(dH, dV);
+        litMask = 1.0 - smoothstep(-0.022, 0.022, dCross);
+        socketMask = 1.0 - smoothstep(0.38, 0.45, max(abs(cellLocal.x), abs(cellLocal.y)));
+        dome = exp(-dot(cellLocal, cellLocal) * 28.0) * 0.55;
+      } else if (uScreen == 12) {
+        // 12: OpenCode/TUI Block Shade (4-tier stepped density blocks)
+        float tier = floor(clamp(cLum * 3.99, 0.0, 3.0));
+        float bHalf = (tier < 0.5) ? 0.16 : (tier < 1.5) ? 0.28 : (tier < 2.5) ? 0.39 : 0.465;
+        float sdBox = max(abs(cellLocal.x), abs(cellLocal.y)) - bHalf;
+        if (tier < 0.5) {
+          // Lowest shade tier: crisp hollow micro-frame
+          float innerCut = max(abs(cellLocal.x), abs(cellLocal.y)) - 0.07;
+          litMask = (1.0 - smoothstep(-0.02, 0.02, sdBox)) * smoothstep(-0.015, 0.015, innerCut);
+        } else {
+          litMask = 1.0 - smoothstep(-0.02, 0.02, sdBox);
+        }
+        socketMask = 1.0 - smoothstep(0.42, 0.47, max(abs(cellLocal.x), abs(cellLocal.y)));
+        dome = (tier >= 2.5) ? smoothstep(0.35, -0.35, cellLocal.x - cellLocal.y) * 0.38 : 0.15;
+      } else if (uScreen == 13) {
+        // 13: OpenCode/Terminal 2x4 Braille Sub-Dot Matrix
+        vec2 uv01 = cellLocal + 0.5;
+        vec2 subGrid = vec2(2.0, 4.0);
+        vec2 pinCell = floor(uv01 * subGrid);
+        vec2 pinLocal = fract(uv01 * subGrid) - 0.5;
+        int pxI = int(clamp(pinCell.x, 0.0, 1.0));
+        int pyI = int(clamp(pinCell.y, 0.0, 3.0));
+        // Ordered 8-pin fill sequence for balanced visual Braille density
+        int pinIdx = pyI * 2 + pxI;
+        float pinRank = 0.0;
+        if (pinIdx == 0) pinRank = 0.08;
+        else if (pinIdx == 7) pinRank = 0.18;
+        else if (pinIdx == 3) pinRank = 0.30;
+        else if (pinIdx == 4) pinRank = 0.42;
+        else if (pinIdx == 1) pinRank = 0.54;
+        else if (pinIdx == 6) pinRank = 0.66;
+        else if (pinIdx == 2) pinRank = 0.78;
+        else pinRank = 0.88;
+        float pinDist = length(pinLocal * vec2(1.0, 0.92));
+        float pinActive = step(pinRank, cLum);
+        litMask = pinActive * (1.0 - smoothstep(0.28, 0.37, pinDist));
+        socketMask = (1.0 - pinActive) * (1.0 - smoothstep(0.22, 0.30, pinDist));
+        dome = exp(-pinDist * pinDist * 16.0) * 0.45 * pinActive;
+      }
+
       vec3 socketCol = mix(uC3, vec3(0.03, 0.035, 0.05), 0.78);
-      vec3 diodeCol = mix(cellSample.rgb, mix(uC1, uC2, 0.28), 0.22) * (1.02 + 0.42 * ledOn);
-      // Micro specular highlight dot on each glass diode dome
-      float dome = exp(-dot(cellLocal - vec2(-0.07, 0.08), cellLocal - vec2(-0.07, 0.08)) * 42.0);
-      diodeCol += uC1 * dome * 0.28 * ledOn;
+      vec3 diodeCol = mix(cellSample.rgb, mix(uC1, uC2, 0.28), 0.22) * (1.02 + 0.40 * ledOn);
+      diodeCol += uC1 * dome * 0.28 * max(0.35, ledOn);
 
       if (litMask > 0.005) {
         outRgb = clamp(diodeCol, 0.0, 1.0);
         outA = litMask;
       } else if (socketMask > 0.005 && uBase != 2) {
         outRgb = socketCol;
-        outA = socketMask * (uDark > 0.5 ? 0.22 : 0.52);
+        outA = socketMask * (uDark > 0.5 ? 0.20 : 0.46);
       }
 
       // CAD Wire highlights rim diodes cleanly
@@ -550,7 +665,7 @@ void main() {
       outRgb *= scan;
     } else if (uPost == 4 && outA < 0.99) {
       vec4 halo = computeHalo(vUv, pxStep * uDpr, 9.0);
-      float pGlow = smoothstep(0.08, 0.9, halo.a) * 0.32 * uEdge;
+      float pGlow = smoothstep(0.08, 0.9, halo.a) * 0.30 * uEdge;
       vec3 pCol = mix(halo.rgb, uC2, 0.28);
       if (outA < 0.01) {
         outRgb = pCol;
@@ -578,7 +693,7 @@ void main() {
     return;
   }
 
-  // Standard MRT composite path for all other 7 Screen operators
+  // Standard MRT solid composite path (Clean, Halftone, Bayer, Stipple, Engrave, Hatch, Riso, Perf Solid, Tile Monolith)
   vec3 finalRgb = baseCol;
   float finalA = baseA;
 
@@ -657,10 +772,34 @@ void main() {
       float pA = 1.0 - smoothstep(radA - 0.06, radA + 0.06, dA);
       float pB = 1.0 - smoothstep(radB - 0.06, radB + 0.06, dB);
       vec3 stock = mix(uC1, baseCol, 0.35);
-      // Simulated translucent Riso soy-ink overprint multiplication
       vec3 plate1 = mix(vec3(1.0), mix(uC2, vec3(1.0), 0.08), pA);
       vec3 plate2 = mix(vec3(1.0), mix(uC3, vec3(0.1), 0.12), pB);
       finalRgb = stock * plate1 * plate2;
+    } else if (uScreen == 14) {
+      // 14: Perf Solid — solid 3D machined body precision-punched with Braun micro-perforations!
+      vec2 pfLocal = fract(logicalPx / cellPx) - 0.5;
+      float pfDist = length(pfLocal);
+      float holeR = mix(0.285, 0.155, lum);
+      float holeMask = 1.0 - smoothstep(holeR - 0.045, holeR + 0.035, pfDist);
+      // Machined micro-bevel glint along the lower-right lip of each perforation
+      float rimGlint = (1.0 - smoothstep(holeR - 0.02, holeR + 0.09, length(pfLocal - vec2(0.05, -0.05)))) * (1.0 - holeMask);
+      vec3 solidBody = mix(baseCol, mix(uC1, uC2, 0.25), 0.12);
+      vec3 holeInk = mix(uC3, vec3(0.02, 0.025, 0.035), 0.65);
+      finalRgb = mix(solidBody + uC1 * rimGlint * 0.16, holeInk, holeMask * 0.92);
+    } else if (uScreen == 15) {
+      // 15: Tile Monolith — solid 3D body etched into quantized beveled micro-squares!
+      float tilePitch = max(4.5, cellPx * 1.12);
+      vec2 tIdx = floor(logicalPx / tilePitch);
+      vec2 tLocal = fract(logicalPx / tilePitch) - 0.5;
+      vec2 tUv = clamp(((tIdx + 0.5) * tilePitch * uDpr) / max(uRes, vec2(1.0)), 0.0, 1.0);
+      vec4 tSamp = texture(uColTex, tUv);
+      vec3 tileTone = (tSamp.a > 0.25) ? mix(baseCol, tSamp.rgb, 0.62) : baseCol;
+      float seamEdge = max(abs(tLocal.x), abs(tLocal.y));
+      float seamMask = smoothstep(0.415, 0.475, seamEdge);
+      // Subtle top-left bevel catchlight inside each solid tile
+      float bevelHi = smoothstep(0.32, 0.41, -tLocal.x) + smoothstep(0.32, 0.41, tLocal.y);
+      vec3 seamInk = mix(uC3, vec3(0.02, 0.025, 0.04), 0.58);
+      finalRgb = mix(tileTone + uC1 * clamp(bevelHi, 0.0, 1.0) * 0.10, seamInk, seamMask * 0.78);
     }
 
     // Fine intrinsic grain for 'grain' Base operator
