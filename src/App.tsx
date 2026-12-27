@@ -12,6 +12,7 @@ import {
   generateGridCells,
   getGroupPolygons
 } from './signals/gridEngine';
+import { pixelPadToPolygons, sketchToPolygons } from './signals/shapeBuilders';
 import { isPartsForm } from './signals/partsModel';
 import { DetentWebGLRenderer } from './signals/webglRenderer';
 import { HeroPickerLab } from './lab/HeroPickerLab';
@@ -26,6 +27,8 @@ const DetentShell: React.FC = () => {
     formId,
     charmMode,
     grid,
+    pixelPad,
+    sketch,
     customSvgPolygons,
     finish,
     palette,
@@ -69,6 +72,12 @@ const DetentShell: React.FC = () => {
     if (formId === 'iris') {
       return buildApertureIrisPolygons();
     }
+    if (formId === 'pixel-pad') {
+      return pixelPadToPolygons(pixelPad);
+    }
+    if (formId === 'symmetry-sketch') {
+      return sketchToPolygons(sketch);
+    }
     if (formId === 'custom-svg') {
       const a: [number, number][][] = [];
       const b: [number, number][][] = [];
@@ -82,7 +91,17 @@ const DetentShell: React.FC = () => {
       polysA: getGroupPolygons('A', builtGrid.cells, grid),
       polysB: getGroupPolygons('B', builtGrid.cells, grid)
     };
-  }, [formId, customSvgPolygons, builtGrid.cells, grid]);
+  }, [formId, pixelPad, sketch, customSvgPolygons, builtGrid.cells, grid]);
+
+  const extrudeOpts = useMemo(() => {
+    if (formId === 'pixel-pad') {
+      return { gap: 0.005, depth: pixelPad.depth, bevel: 0.78 };
+    }
+    if (formId === 'symmetry-sketch') {
+      return { gap: 0.003, depth: sketch.depth, bevel: 0.78 };
+    }
+    return { gap: grid.gap, depth: grid.depth, bevel: grid.bevel };
+  }, [formId, pixelPad.depth, sketch.depth, grid.gap, grid.depth, grid.bevel]);
 
   // Mount/dispose WebGL2 renderer strictly inside Signals Studio (0 WebGL contexts in UI Kit!)
   useEffect(() => {
@@ -105,11 +124,7 @@ const DetentShell: React.FC = () => {
         (id) => setSelectedPartId(id),
         (id) => setHoveredPartId(id)
       );
-      renderer.setGridPolygons(polysA, polysB, {
-        gap: grid.gap,
-        depth: grid.depth,
-        bevel: grid.bevel
-      });
+      renderer.setGridPolygons(polysA, polysB, extrudeOpts);
       renderer.setScene({
         formId,
         charmMode,
@@ -149,12 +164,8 @@ const DetentShell: React.FC = () => {
   useEffect(() => {
     const r = rendererRef.current;
     if (!r || studio !== 'signals') return;
-    r.setGridPolygons(polysA, polysB, {
-      gap: grid.gap,
-      depth: grid.depth,
-      bevel: grid.bevel
-    });
-  }, [studio, polysA, polysB, grid.gap, grid.depth, grid.bevel]);
+    r.setGridPolygons(polysA, polysB, extrudeOpts);
+  }, [studio, polysA, polysB, extrudeOpts]);
 
   // Push live scene/finish/palette/motion/parts updates to WebGL2 renderer
   useEffect(() => {

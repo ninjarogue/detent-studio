@@ -88,8 +88,38 @@ export type SculptFormId =
   | 'torusknot'
   | 'gyro'
   | 'orb'
+  | 'pixel-pad'
+  | 'symmetry-sketch'
   | 'custom-grid'
   | 'custom-svg';
+
+export type PixelSymmetry = 'off' | 'mirror' | 'radial4';
+
+export interface PixelPadState {
+  size: 7 | 9;
+  symmetry: PixelSymmetry;
+  activeGroup: 'A' | 'B';
+  cells: Record<string, 'A' | 'B'>;
+  gap: number;
+  depth: number;
+}
+
+export type SketchSymmetry = 'mirror' | 'rot4' | 'rot6' | 'rot8';
+
+export interface SketchStroke {
+  id: string;
+  group: 'A' | 'B';
+  width: number;
+  pts: [number, number][];
+}
+
+export interface SymmetrySketchState {
+  symmetry: SketchSymmetry;
+  activeGroup: 'A' | 'B';
+  strokeWidth: number;
+  depth: number;
+  strokes: SketchStroke[];
+}
 
 export type GridMode = 'dual' | 'polar' | 'iso' | 'hex' | 'swiss';
 export type GridTool = 'cells' | 'arc';

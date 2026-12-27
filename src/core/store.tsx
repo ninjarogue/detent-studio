@@ -10,11 +10,13 @@ import type {
   KitStep,
   MotionState,
   PaletteSpec,
+  PixelPadState,
   PortableKitManifest,
   SavedSignal,
   SculptFormId,
   SignalsStep,
-  StudioId
+  StudioId,
+  SymmetrySketchState
 } from './types';
 import { CURATED_PALETTES } from './palettes';
 import { CURATED_FINISHES } from './finishes';
@@ -26,6 +28,7 @@ import {
   type ScenePart
 } from '../signals/partsModel';
 import { buildApertureIrisPolygons, polygonsToGlyphPaths } from '../signals/gridEngine';
+import { createDefaultPixelPad, createDefaultSymmetrySketch } from '../signals/shapeBuilders';
 
 const STORAGE_KEY = 'detent_studio_v4';
 
@@ -113,6 +116,10 @@ export interface DetentContextValue {
   setCharmMode: (m: CharmSelection) => void;
   grid: GridState;
   setGrid: React.Dispatch<React.SetStateAction<GridState>>;
+  pixelPad: PixelPadState;
+  setPixelPad: React.Dispatch<React.SetStateAction<PixelPadState>>;
+  sketch: SymmetrySketchState;
+  setSketch: React.Dispatch<React.SetStateAction<SymmetrySketchState>>;
   customSvgPolygons: [number, number][][];
   setCustomSvgPolygons: (polys: [number, number][][]) => void;
   motion: MotionState;
@@ -213,6 +220,8 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [formId, setFormId] = useState<SculptFormId>('iris');
   const [charmMode, setCharmMode] = useState<CharmSelection>('cycle');
   const [grid, setGrid] = useState<GridState>(DEFAULT_GRID);
+  const [pixelPad, setPixelPad] = useState<PixelPadState>(createDefaultPixelPad);
+  const [sketch, setSketch] = useState<SymmetrySketchState>(createDefaultSymmetrySketch);
   const [customSvgPolygons, setCustomSvgPolygons] = useState<[number, number][][]>([]);
   const [motion, setMotion] = useState<MotionState>(hashManifest?.motion || DEFAULT_MOTION);
   const [paused, setPaused] = useState(false);
@@ -431,6 +440,10 @@ export const DetentProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setCharmMode,
         grid,
         setGrid,
+        pixelPad,
+        setPixelPad,
+        sketch,
+        setSketch,
         customSvgPolygons,
         setCustomSvgPolygons,
         motion,
