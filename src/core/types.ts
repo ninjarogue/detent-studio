@@ -96,14 +96,17 @@ export type SculptFormId =
   | 'custom-svg';
 
 export type PixelSymmetry = 'off' | 'mirror' | 'radial4';
+export type PixelLayout = 'square' | 'hex' | 'tri' | 'polar';
 export type SculptTool = 'draw' | 'erase';
 
 export interface PixelPadState {
+  layout?: PixelLayout;
   size: 7 | 9;
   symmetry: PixelSymmetry;
   tool?: SculptTool;
   activeGroup: 'A' | 'B';
   cells: Record<string, 'A' | 'B'>;
+  savedCellsByLayout?: Partial<Record<PixelLayout, Record<string, 'A' | 'B'>>>;
   gap: number;
   depth: number;
 }

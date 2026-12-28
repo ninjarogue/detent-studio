@@ -1,6 +1,12 @@
-import React, { useCallback, useRef, useState } from 'react';
-import type { PaletteSpec, PixelPadState } from '../core/types';
-import { getSymmetricPixelCoords } from '../signals/shapeBuilders';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import type { PaletteSpec, PixelLayout, PixelPadState } from '../core/types';
+import { pointInPoly, safeInset } from '../signals/gridEngine';
+import {
+  buildPixelGridCells,
+  getSymmetricGridCellKeys,
+  getSymmetricPixelCoords,
+  type PixelGridCell
+} from '../signals/shapeBuilders';
 
 interface PixelPadCanvasProps {
   pad: PixelPadState;
@@ -9,18 +15,37 @@ interface PixelPadCanvasProps {
   onChangePad: React.Dispatch<React.SetStateAction<PixelPadState>>;
 }
 
+function ptsToSvgPolygon(pts: [number, number][]): string {
+  return pts.map(([x, y]) => `${x.toFixed(3)},${(-y).toFixed(3)}`).join(' ');
+}
+
 export const PixelPadCanvas: React.FC<PixelPadCanvasProps> = ({
   pad,
   palette,
   onPushUndo,
   onChangePad
 }) => {
+  const layout: PixelLayout = pad.layout ?? 'square';
+  const isEraseTool = (pad.tool ?? 'draw') === 'erase';
+
   const boxRef = useRef<HTMLDivElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const paintModeRef = useRef<'paint' | 'erase' | null>(null);
   const lastCellRef = useRef<string | null>(null);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
 
-  const hitTestCell = useCallback(
+  // Precompute polygon cells + inset display polygons for Hex / Tri / Polar layouts
+  const polyCells = useMemo(() => {
+    if (layout === 'square') return [];
+    const raw = buildPixelGridCells(layout, pad.size);
+    const visualInset = layout === 'polar' ? 0.015 : layout === 'tri' ? 0.016 : 0.018;
+    return raw.map((cell) => ({
+      ...cell,
+      drawPts: safeInset(cell.pts, visualInset).pts
+    }));
+  }, [layout, pad.size]);
+
+  const hitTestSquareCell = useCallback(
     (clientX: number, clientY: number): [number, number] | null => {
       const el = boxRef.current;
       if (!el) return null;
@@ -38,7 +63,34 @@ export const PixelPadCanvas: React.FC<PixelPadCanvasProps> = ({
     [pad.size]
   );
 
-  const applyCell = useCallback(
+  const hitTestPolyCell = useCallback(
+    (clientX: number, clientY: number): PixelGridCell | null => {
+      const svg = svgRef.current;
+      if (!svg || polyCells.length === 0) return null;
+      const rect = svg.getBoundingClientRect();
+      const nx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      const ny = -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+      for (let i = 0; i < polyCells.length; i++) {
+        if (pointInPoly(nx, ny, polyCells[i].pts)) return polyCells[i];
+      }
+      // Small nearest-center forgiveness if pointer lands right on a thin gap
+      let best: PixelGridCell | null = null;
+      let bestD2 = 0.14 * 0.14;
+      for (let i = 0; i < polyCells.length; i++) {
+        const dx = polyCells[i].center[0] - nx;
+        const dy = polyCells[i].center[1] - ny;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          best = polyCells[i];
+        }
+      }
+      return best;
+    },
+    [polyCells]
+  );
+
+  const applySquareCell = useCallback(
     (r: number, c: number, mode: 'paint' | 'erase') => {
       const k = `${r}:${c}`;
       if (lastCellRef.current === k) return;
@@ -60,16 +112,34 @@ export const PixelPadCanvas: React.FC<PixelPadCanvasProps> = ({
     [pad.size, pad.symmetry, onChangePad]
   );
 
-  const isEraseTool = (pad.tool ?? 'draw') === 'erase';
+  const applyPolyCell = useCallback(
+    (cell: PixelGridCell, mode: 'paint' | 'erase') => {
+      if (lastCellRef.current === cell.key) return;
+      lastCellRef.current = cell.key;
+      const keys = getSymmetricGridCellKeys(cell, polyCells, layout, pad.size, pad.symmetry);
+      onChangePad((prev) => {
+        const next = { ...prev.cells };
+        for (const k of keys) {
+          if (mode === 'erase') {
+            delete next[k];
+          } else {
+            next[k] = prev.activeGroup;
+          }
+        }
+        return { ...prev, cells: next };
+      });
+    },
+    [polyCells, layout, pad.size, pad.symmetry, onChangePad]
+  );
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  // --- SQUARE POINTER HANDLERS ---
+  const handleSquareDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
-    const hit = hitTestCell(e.clientX, e.clientY);
+    const hit = hitTestSquareCell(e.clientX, e.clientY);
     if (!hit) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const [r, c] = hit;
-    const key = `${r}:${c}`;
-    const existing = pad.cells[key];
+    const existing = pad.cells[`${r}:${c}`];
     const mode: 'paint' | 'erase' =
       isEraseTool || e.button === 2
         ? 'erase'
@@ -79,13 +149,13 @@ export const PixelPadCanvas: React.FC<PixelPadCanvasProps> = ({
     paintModeRef.current = mode;
     lastCellRef.current = null;
     onPushUndo();
-    applyCell(r, c, mode);
+    applySquareCell(r, c, mode);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const hit = hitTestCell(e.clientX, e.clientY);
+  const handleSquareMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const hit = hitTestSquareCell(e.clientX, e.clientY);
     if (paintModeRef.current && hit) {
-      applyCell(hit[0], hit[1], paintModeRef.current);
+      applySquareCell(hit[0], hit[1], paintModeRef.current);
       return;
     }
     if (e.pointerType !== 'touch') {
@@ -93,7 +163,37 @@ export const PixelPadCanvas: React.FC<PixelPadCanvasProps> = ({
     }
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+  // --- VECTOR POLYGON (HEX / TRI / POLAR) POINTER HANDLERS ---
+  const handlePolyDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+    const hit = hitTestPolyCell(e.clientX, e.clientY);
+    if (!hit) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const existing = pad.cells[hit.key];
+    const mode: 'paint' | 'erase' =
+      isEraseTool || e.button === 2
+        ? 'erase'
+        : existing === pad.activeGroup
+          ? 'erase'
+          : 'paint';
+    paintModeRef.current = mode;
+    lastCellRef.current = null;
+    onPushUndo();
+    applyPolyCell(hit, mode);
+  };
+
+  const handlePolyMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const hit = hitTestPolyCell(e.clientX, e.clientY);
+    if (paintModeRef.current && hit) {
+      applyPolyCell(hit, paintModeRef.current);
+      return;
+    }
+    if (e.pointerType !== 'touch') {
+      setHoverKey(hit ? hit.key : null);
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<Element>) => {
     paintModeRef.current = null;
     lastCellRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -104,10 +204,87 @@ export const PixelPadCanvas: React.FC<PixelPadCanvasProps> = ({
   // Highlight symmetric preview cells on desktop hover
   const previewSet = new Set<string>();
   if (hoverKey) {
-    const [hr, hc] = hoverKey.split(':').map(Number);
-    for (const [sr, sc] of getSymmetricPixelCoords(hr, hc, pad.size, pad.symmetry)) {
-      previewSet.add(`${sr}:${sc}`);
+    if (layout === 'square') {
+      const [hr, hc] = hoverKey.split(':').map(Number);
+      if (Number.isInteger(hr) && Number.isInteger(hc)) {
+        for (const [sr, sc] of getSymmetricPixelCoords(hr, hc, pad.size, pad.symmetry)) {
+          previewSet.add(`${sr}:${sc}`);
+        }
+      }
+    } else {
+      const baseCell = polyCells.find((c) => c.key === hoverKey);
+      if (baseCell) {
+        for (const k of getSymmetricGridCellKeys(baseCell, polyCells, layout, pad.size, pad.symmetry)) {
+          previewSet.add(k);
+        }
+      }
     }
+  }
+
+  // Render interactive vector pad for Hex, Tri, and Polar grids
+  if (layout !== 'square') {
+    return (
+      <div
+        className="relative w-full max-w-[178px] md:max-w-[236px] mx-auto aspect-square rounded-2xl overflow-hidden"
+        style={{
+          background: 'var(--st-grid-bg)',
+          border: '1px solid var(--st-rim)'
+        }}
+      >
+        <svg
+          ref={svgRef}
+          id="pixel-pad-canvas"
+          data-px-active-layout={layout}
+          viewBox="-1 -1 2 2"
+          onPointerDown={handlePolyDown}
+          onPointerMove={handlePolyMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onPointerLeave={() => setHoverKey(null)}
+          onContextMenu={(e) => e.preventDefault()}
+          className="w-full h-full block touch-none cursor-crosshair select-none"
+          role="application"
+          aria-label={`${layout} geometric grid builder`}
+        >
+          {polyCells.map((cell) => {
+            const grp = pad.cells[cell.key];
+            const isPreview = previewSet.has(cell.key);
+            const fill =
+              grp === 'A'
+                ? palette.c1
+                : grp === 'B'
+                  ? palette.c2
+                  : isPreview
+                    ? isEraseTool
+                      ? 'rgba(244, 63, 94, 0.16)'
+                      : 'var(--st-subtle-hover)'
+                    : 'var(--st-subtle)';
+            const stroke =
+              isPreview && isEraseTool
+                ? '#f43f5e'
+                : grp
+                  ? 'rgba(0,0,0,0.28)'
+                  : isPreview
+                    ? 'var(--st-rim-bright)'
+                    : 'var(--st-rim)';
+            const strokeW = isPreview && isEraseTool ? 0.022 : 0.012;
+
+            return (
+              <polygon
+                key={cell.key}
+                data-px-cell={cell.key}
+                points={ptsToSvgPolygon(cell.drawPts)}
+                fill={fill}
+                stroke={stroke}
+                strokeWidth={strokeW}
+                strokeLinejoin="round"
+              />
+            );
+          })}
+          <circle cx="0" cy="0" r="0.024" fill="var(--st-muted)" opacity="0.45" className="pointer-events-none" />
+        </svg>
+      </div>
+    );
   }
 
   const mid = Math.floor(pad.size / 2);
@@ -116,8 +293,9 @@ export const PixelPadCanvas: React.FC<PixelPadCanvasProps> = ({
     <div
       ref={boxRef}
       id="pixel-pad-canvas"
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
+      data-px-active-layout="square"
+      onPointerDown={handleSquareDown}
+      onPointerMove={handleSquareMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onPointerLeave={() => setHoverKey(null)}

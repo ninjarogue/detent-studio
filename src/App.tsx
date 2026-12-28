@@ -95,7 +95,7 @@ const DetentShell: React.FC = () => {
 
   const extrudeOpts = useMemo(() => {
     if (formId === 'pixel-pad') {
-      return { gap: 0.005, depth: pixelPad.depth, bevel: 0.78 };
+      return { gap: 0, depth: pixelPad.depth, bevel: 0 };
     }
     if (formId === 'symmetry-sketch') {
       return { gap: 0.003, depth: sketch.depth, bevel: 0.78 };

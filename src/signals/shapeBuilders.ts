@@ -1,5 +1,6 @@
-import { ensureCCW, type Pt } from './gridEngine';
+import { ensureCCW, pointInPoly, safeInset, type Pt } from './gridEngine';
 import type {
+  PixelLayout,
   PixelPadState,
   PixelSymmetry,
   SketchStroke,
@@ -8,8 +9,20 @@ import type {
 } from '../core/types';
 
 // ============================================================================
-// 1. PIXEL PAD ENGINE (7x7 / 9x9 Symmetric Matrix Block Sculptor)
+// 1. PIXEL / GRID SCULPTOR ENGINE (Square | Hex Honeycomb | Iso Tri | Polar Rings)
 // ============================================================================
+
+export interface PixelGridCell {
+  key: string;
+  pts: Pt[];
+  center: Pt;
+}
+
+export function getPixelLayoutFolds(layout: PixelLayout, size: 7 | 9): number {
+  if (layout === 'hex' || layout === 'tri') return 6;
+  if (layout === 'polar') return size === 9 ? 6 : 4;
+  return 4;
+}
 
 export function getSymmetricPixelCoords(
   r: number,
@@ -38,14 +51,443 @@ export function getSymmetricPixelCoords(
   return out;
 }
 
-export type PixelStampId = 'opencode' | 'pinwheel' | 'reticle' | 'diamond';
+/**
+ * Generates normalized Y-up [-0.88, +0.88] polygon cells for Hex, Tri, or Polar layouts
+ * (Square layout uses its fast native r:c grid and also supports unified polygon conversion).
+ */
+export function buildPixelGridCells(layout: PixelLayout, size: 7 | 9): PixelGridCell[] {
+  const cells: PixelGridCell[] = [];
 
-export function buildPixelStamp(stamp: PixelStampId, size: 7 | 9): Record<string, 'A' | 'B'> {
+  if (layout === 'square') {
+    const span = 1.72;
+    const step = span / size;
+    const half = step * 0.5;
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const cx = -span * 0.5 + (c + 0.5) * step;
+        const cy = span * 0.5 - (r + 0.5) * step;
+        const pts = ensureCCW([
+          [cx - half, cy - half],
+          [cx + half, cy - half],
+          [cx + half, cy + half],
+          [cx - half, cy + half]
+        ]);
+        cells.push({ key: `${r}:${c}`, pts, center: [cx, cy] });
+      }
+    }
+    return cells;
+  }
+
+  if (layout === 'hex') {
+    // 2 rings = 19 chunky hexes (size 7), 3 rings = 37 detailed honeycomb hexes (size 9)
+    const rings = size === 7 ? 2 : 3;
+    const hr = 0.87 / (rings * Math.sqrt(3) + 1.0);
+    for (let q = -rings; q <= rings; q++) {
+      for (let r = -rings; r <= rings; r++) {
+        if (Math.abs(q + r) > rings) continue;
+        const cx = hr * Math.sqrt(3) * (q + r * 0.5);
+        const cy = hr * 1.5 * r;
+        const pts: Pt[] = [];
+        for (let k = 0; k < 6; k++) {
+          const a = ((30 + 60 * k) * Math.PI) / 180;
+          pts.push([cx + Math.cos(a) * hr, cy + Math.sin(a) * hr]);
+        }
+        cells.push({ key: `h:${q}:${r}`, pts: ensureCCW(pts), center: [cx, cy] });
+      }
+    }
+    return cells;
+  }
+
+  if (layout === 'tri') {
+    // Isometric equilateral triangle lattice inside regular hexagon
+    // N=2 -> 24 bold crystal facets (size 7), N=3 -> 54 precision facets (size 9)
+    const N = size === 7 ? 2 : 3;
+    const s = 0.90 / N;
+    const h = s * Math.sqrt(3) * 0.5;
+    const toXY = (i: number, j: number): Pt => [i * s + j * (s * 0.5), j * h];
+    const inHex = (i: number, j: number): boolean =>
+      Math.abs(i) <= N && Math.abs(j) <= N && Math.abs(i + j) <= N;
+
+    for (let i = -N - 1; i <= N + 1; i++) {
+      for (let j = -N - 1; j <= N + 1; j++) {
+        if (inHex(i, j) && inHex(i + 1, j) && inHex(i, j + 1)) {
+          const p0 = toXY(i, j);
+          const p1 = toXY(i + 1, j);
+          const p2 = toXY(i, j + 1);
+          cells.push({
+            key: `t:u:${i}:${j}`,
+            pts: ensureCCW([p0, p1, p2]),
+            center: [(p0[0] + p1[0] + p2[0]) / 3, (p0[1] + p1[1] + p2[1]) / 3]
+          });
+        }
+        if (inHex(i + 1, j) && inHex(i + 1, j + 1) && inHex(i, j + 1)) {
+          const p0 = toXY(i + 1, j);
+          const p1 = toXY(i + 1, j + 1);
+          const p2 = toXY(i, j + 1);
+          cells.push({
+            key: `t:d:${i}:${j}`,
+            pts: ensureCCW([p0, p1, p2]),
+            center: [(p0[0] + p1[0] + p2[0]) / 3, (p0[1] + p1[1] + p2[1]) / 3]
+          });
+        }
+      }
+    }
+    return cells;
+  }
+
+  // 'polar' — Radial concentric rings & clockwork wedges
+  // size 7 -> 3 rings × 8 spokes (center disc + 16 sectors)
+  // size 9 -> 4 rings × 12 spokes (center disc + 36 sectors)
+  const rings = size === 7 ? 3 : 4;
+  const spokes = size === 7 ? 8 : 12;
+  const maxR = 0.88;
+  const r0 = maxR / (rings + 0.15);
+  const radii: number[] = [r0];
+  for (let ri = 1; ri < rings; ri++) {
+    radii.push(r0 + ((maxR - r0) * ri) / (rings - 1));
+  }
+
+  // Center hub polygon
+  const hubSegs = 20;
+  const hubPts: Pt[] = [];
+  for (let k = 0; k < hubSegs; k++) {
+    const a = (Math.PI * 2 * k) / hubSegs;
+    hubPts.push([Math.cos(a) * r0, Math.sin(a) * r0]);
+  }
+  cells.push({ key: 'p:0:0', pts: ensureCCW(hubPts), center: [0, 0] });
+
+  const dA = (Math.PI * 2) / spokes;
+  const arcSteps = Math.max(4, Math.ceil(dA / (Math.PI / 18)));
+  for (let ri = 1; ri < rings; ri++) {
+    const rIn = radii[ri - 1];
+    const rOut = radii[ri];
+    for (let si = 0; si < spokes; si++) {
+      // Offset by +PI/2 so spoke 0 starts cleanly at 12 o'clock (top) going clockwise/CCW symmetrically
+      const a0 = Math.PI * 0.5 - si * dA;
+      const a1 = a0 - dA;
+      const pts: Pt[] = [];
+      for (let s = 0; s <= arcSteps; s++) {
+        const a = a1 + (dA * s) / arcSteps;
+        pts.push([Math.cos(a) * rOut, Math.sin(a) * rOut]);
+      }
+      for (let s = arcSteps; s >= 0; s--) {
+        const a = a1 + (dA * s) / arcSteps;
+        pts.push([Math.cos(a) * rIn, Math.sin(a) * rIn]);
+      }
+      const midA = (a0 + a1) * 0.5;
+      const midR = (rIn + rOut) * 0.5;
+      cells.push({
+        key: `p:${ri}:${si}`,
+        pts: ensureCCW(pts),
+        center: [Math.cos(midA) * midR, Math.sin(midA) * midR]
+      });
+    }
+  }
+  return cells;
+}
+
+export function getSymmetricGridCellKeys(
+  baseCell: PixelGridCell,
+  cells: PixelGridCell[],
+  layout: PixelLayout,
+  size: 7 | 9,
+  symmetry: PixelSymmetry
+): string[] {
+  const out = new Set<string>([baseCell.key]);
+  if (symmetry === 'off') return Array.from(out);
+
+  const findAt = (tx: number, ty: number): string | null => {
+    for (let i = 0; i < cells.length; i++) {
+      if (pointInPoly(tx, ty, cells[i].pts)) return cells[i].key;
+    }
+    let best: string | null = null;
+    let bestD2 = 0.08 * 0.08;
+    for (let i = 0; i < cells.length; i++) {
+      const dx = cells[i].center[0] - tx;
+      const dy = cells[i].center[1] - ty;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = cells[i].key;
+      }
+    }
+    return best;
+  };
+
+  const [bx, by] = baseCell.center;
+  if (symmetry === 'mirror') {
+    const mk = findAt(-bx, by);
+    if (mk) out.add(mk);
+    return Array.from(out);
+  }
+
+  const folds = getPixelLayoutFolds(layout, size);
+  for (let k = 1; k < folds; k++) {
+    const a = (Math.PI * 2 * k) / folds;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const mk = findAt(bx * ca - by * sa, bx * sa + by * ca);
+    if (mk) out.add(mk);
+  }
+  return Array.from(out);
+}
+
+export type PixelStampId =
+  // Square stamps
+  | 'pinwheel'
+  | 'opencode'
+  | 'reticle'
+  | 'diamond'
+  // Hex stamps
+  | 'hex-hive'
+  | 'hex-triad'
+  | 'hex-flower'
+  | 'hex-orbit'
+  // Tri stamps
+  | 'tri-prism'
+  | 'tri-star'
+  | 'tri-turbine'
+  | 'tri-chevron'
+  // Polar stamps
+  | 'polar-shutter'
+  | 'polar-radar'
+  | 'polar-dial'
+  | 'polar-pulse';
+
+export const PIXEL_LAYOUT_STAMPS: Record<PixelLayout, Array<[PixelStampId, string]>> = {
+  square: [
+    ['pinwheel', 'Pinwheel'],
+    ['opencode', 'Block'],
+    ['reticle', 'Reticle'],
+    ['diamond', 'Diamond']
+  ],
+  hex: [
+    ['hex-hive', 'Hive'],
+    ['hex-triad', 'Triad'],
+    ['hex-flower', 'Flower'],
+    ['hex-orbit', 'Orbit']
+  ],
+  tri: [
+    ['tri-turbine', 'Turbine'],
+    ['tri-prism', 'Cube'],
+    ['tri-star', 'Star'],
+    ['tri-chevron', 'Shard']
+  ],
+  polar: [
+    ['polar-shutter', 'Shutter'],
+    ['polar-radar', 'Radar'],
+    ['polar-dial', 'Dial'],
+    ['polar-pulse', 'Rings']
+  ]
+};
+
+export function getDefaultStampForLayout(layout: PixelLayout): PixelStampId {
+  return PIXEL_LAYOUT_STAMPS[layout][0][0];
+}
+
+export function buildPixelStamp(
+  stamp: PixelStampId,
+  size: 7 | 9,
+  layout: PixelLayout = 'square'
+): Record<string, 'A' | 'B'> {
   const cells: Record<string, 'A' | 'B'> = {};
   const mid = Math.floor(size / 2);
 
+  // --- HEX HONEYCOMB STAMPS ---
+  if (layout === 'hex' || stamp.startsWith('hex-')) {
+    const rings = size === 7 ? 2 : 3;
+    const hexDist = (q: number, r: number) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+
+    if (stamp === 'hex-hive') {
+      for (let q = -rings; q <= rings; q++) {
+        for (let r = -rings; r <= rings; r++) {
+          const d = hexDist(q, r);
+          if (d === rings) cells[`h:${q}:${r}`] = 'A';
+          else if (d === 0 || (rings === 3 && d === 1 && (q === 0 || r === 0 || q + r === 0))) {
+            cells[`h:${q}:${r}`] = 'B';
+          }
+        }
+      }
+      if (rings === 2) cells['h:0:0'] = 'B';
+      return cells;
+    }
+
+    if (stamp === 'hex-triad') {
+      // 3-blade kinetic honeycomb propeller
+      const hexCells = buildPixelGridCells('hex', size);
+      const seed = hexCells.filter((c) => {
+        const [, qs, rs] = c.key.split(':');
+        const q = Number(qs);
+        const r = Number(rs);
+        return (q === 1 && r === 0) || (q === 2 && r === 0) || (q === 2 && r === -1) || (rings === 3 && ((q === 3 && r === -1) || (q === 3 && r === -2)));
+      });
+      for (const base of seed) {
+        const [, qs, rs] = base.key.split(':');
+        const d = hexDist(Number(qs), Number(rs));
+        const grp: 'A' | 'B' = d <= 1 ? 'B' : 'A';
+        // 3-fold rotation (120 deg)
+        for (let k = 0; k < 3; k++) {
+          const a = (Math.PI * 2 * k) / 3;
+          const tx = base.center[0] * Math.cos(a) - base.center[1] * Math.sin(a);
+          const ty = base.center[0] * Math.sin(a) + base.center[1] * Math.cos(a);
+          const hit = hexCells.find((cc) => pointInPoly(tx, ty, cc.pts));
+          if (hit) cells[hit.key] = grp;
+        }
+      }
+      cells['h:0:0'] = 'B';
+      return cells;
+    }
+
+    if (stamp === 'hex-flower') {
+      for (let q = -rings; q <= rings; q++) {
+        for (let r = -rings; r <= rings; r++) {
+          const d = hexDist(q, r);
+          if (d > rings) continue;
+          const isAxis = q === 0 || r === 0 || q + r === 0;
+          if (d === rings && isAxis) cells[`h:${q}:${r}`] = 'A';
+          else if (d === rings - 1 && !isAxis && rings === 3) cells[`h:${q}:${r}`] = 'A';
+          else if (d === 1) cells[`h:${q}:${r}`] = 'B';
+        }
+      }
+      return cells;
+    }
+
+    // 'hex-orbit' — broken opposite hex arcs + core
+    for (let q = -rings; q <= rings; q++) {
+      for (let r = -rings; r <= rings; r++) {
+        const d = hexDist(q, r);
+        if (d === rings && (q * r <= 0)) {
+          cells[`h:${q}:${r}`] = 'A';
+        }
+      }
+    }
+    cells['h:0:0'] = 'B';
+    cells['h:1:0'] = 'B';
+    cells['h:-1:0'] = 'B';
+    return cells;
+  }
+
+  // --- ISOMETRIC TRIANGLE STAMPS ---
+  if (layout === 'tri' || stamp.startsWith('tri-')) {
+    const triCells = buildPixelGridCells('tri', size);
+
+    if (stamp === 'tri-turbine') {
+      // 6-blade kinetic crystal pinwheel
+      for (const c of triCells) {
+        const r = Math.hypot(c.center[0], c.center[1]);
+        const ang = ((Math.atan2(c.center[1], c.center[0]) + Math.PI * 2) % (Math.PI * 2));
+        const sector = ang % (Math.PI / 3);
+        if (r < 0.36) {
+          cells[c.key] = 'B';
+        } else if (sector < Math.PI / 5.4) {
+          cells[c.key] = 'A';
+        }
+      }
+      return cells;
+    }
+
+    if (stamp === 'tri-prism') {
+      // Iconic faceted isometric cube (3 distinct 120-deg face sectors alternating A / B!)
+      for (const c of triCells) {
+        const r = Math.hypot(c.center[0], c.center[1]);
+        if (r > 0.74 && size === 9) continue;
+        const ang = Math.atan2(c.center[1], c.center[0]);
+        if (ang >= Math.PI / 6 && ang <= (5 * Math.PI) / 6) {
+          cells[c.key] = 'A';
+        } else if (ang < -Math.PI / 2 || ang > (5 * Math.PI) / 6) {
+          cells[c.key] = 'B';
+        } else {
+          // Bottom-right face: crisp checkerboard facet alternation
+          cells[c.key] = c.key.startsWith('t:u:') ? 'A' : 'B';
+        }
+      }
+      return cells;
+    }
+
+    if (stamp === 'tri-star') {
+      // 6-point hexagram starburst
+      for (const c of triCells) {
+        const r = Math.hypot(c.center[0], c.center[1]);
+        const ang = Math.abs(((Math.atan2(c.center[1], c.center[0]) + Math.PI * 2) % (Math.PI / 3)) - Math.PI / 6);
+        if (r < 0.42) {
+          cells[c.key] = 'B';
+        } else if (ang > 0.20) {
+          cells[c.key] = 'A';
+        }
+      }
+      return cells;
+    }
+
+    // 'tri-chevron' — vertical twin crystal shards
+    for (const c of triCells) {
+      const [x, y] = c.center;
+      if (Math.abs(x) < 0.46 && (y > 0.05 || Math.abs(x) > 0.16)) {
+        cells[c.key] = Math.abs(x) < 0.24 && y > -0.15 ? 'B' : 'A';
+      }
+    }
+    return cells;
+  }
+
+  // --- POLAR RADIAL RING STAMPS ---
+  if (layout === 'polar' || stamp.startsWith('polar-')) {
+    const rings = size === 7 ? 3 : 4;
+    const spokes = size === 7 ? 8 : 12;
+
+    if (stamp === 'polar-shutter') {
+      // Stepped spiral camera shutter stepping around the rings
+      const step = spokes === 12 ? 3 : 2;
+      for (let ri = 1; ri < rings; ri++) {
+        for (let si = 0; si < spokes; si++) {
+          const m = (si + ri) % step;
+          if (m === 0) cells[`p:${ri}:${si}`] = 'A';
+          else if (ri === 1 && m === 1) cells[`p:${ri}:${si}`] = 'B';
+        }
+      }
+      return cells;
+    }
+
+    if (stamp === 'polar-radar') {
+      // Sweeping radar wedge + core beacon + outer blips
+      cells['p:0:0'] = 'B';
+      for (let ri = 1; ri < rings; ri++) {
+        for (let si = 0; si < Math.ceil(spokes / 3); si++) {
+          cells[`p:${ri}:${si}`] = ri === rings - 1 ? 'A' : 'B';
+        }
+        const opp = Math.floor(spokes / 2);
+        cells[`p:${ri}:${opp}`] = 'A';
+        cells[`p:${ri}:${(opp + 1) % spokes}`] = 'A';
+      }
+      return cells;
+    }
+
+    if (stamp === 'polar-dial') {
+      // Precision clockwork bezel indices + cardinal hands
+      cells['p:0:0'] = 'B';
+      for (let si = 0; si < spokes; si++) {
+        if (si % 2 === 0) cells[`p:${rings - 1}:${si}`] = 'A';
+        if (si % (spokes / 4) === 0 && rings >= 3) {
+          cells[`p:1:${si}`] = 'B';
+          if (rings === 4) cells[`p:2:${si}`] = 'A';
+        }
+      }
+      return cells;
+    }
+
+    // 'polar-pulse' — concentric broken telemetry arcs
+    cells['p:0:0'] = 'B';
+    for (let si = 0; si < spokes; si++) {
+      if (si % (spokes / 2) !== 0) {
+        cells[`p:${rings - 1}:${si}`] = 'A';
+      }
+      if (rings >= 3 && (si + 2) % (spokes / 2) !== 0) {
+        cells[`p:1:${si}`] = 'B';
+      }
+    }
+    return cells;
+  }
+
+  // --- SQUARE PIXEL PAD STAMPS ---
   if (stamp === 'opencode') {
-    // OpenCode / Anomaly-inspired nested architectural block frame + solid inner core
     for (let r = 1; r < size - 1; r++) {
       for (let c = 1; c < size - 1; c++) {
         const onOuter = r === 1 || r === size - 2 || c === 1 || c === size - 2;
@@ -60,7 +502,6 @@ export function buildPixelStamp(stamp: PixelStampId, size: 7 | 9): Record<string
       }
     }
     if (size === 9) {
-      // Crisp lower-right architectural notch
       delete cells[`${mid - 1}:${mid - 1}`];
       cells[`${mid}:${mid}`] = 'B';
     }
@@ -68,7 +509,6 @@ export function buildPixelStamp(stamp: PixelStampId, size: 7 | 9): Record<string
   }
 
   if (stamp === 'pinwheel') {
-    // 4-blade kinetic shutter pinwheel
     const arm: Array<[number, number, 'A' | 'B']> =
       size === 9
         ? [
@@ -89,7 +529,6 @@ export function buildPixelStamp(stamp: PixelStampId, size: 7 | 9): Record<string
   }
 
   if (stamp === 'reticle') {
-    // Crosshair HUD reticle with corner brackets
     for (let i = 0; i < size; i++) {
       if (Math.abs(i - mid) >= 2) {
         cells[`${mid}:${i}`] = 'A';
@@ -125,11 +564,13 @@ export function buildPixelStamp(stamp: PixelStampId, size: 7 | 9): Record<string
 
 export function createDefaultPixelPad(): PixelPadState {
   return {
+    layout: 'square',
     size: 9,
     symmetry: 'radial4',
     tool: 'draw',
     activeGroup: 'A',
-    cells: buildPixelStamp('pinwheel', 9),
+    cells: buildPixelStamp('pinwheel', 9, 'square'),
+    savedCellsByLayout: {},
     gap: 0.022,
     depth: 0.28
   };
@@ -138,32 +579,49 @@ export function createDefaultPixelPad(): PixelPadState {
 export function pixelPadToPolygons(pad: PixelPadState): { polysA: Pt[][]; polysB: Pt[][] } {
   const polysA: Pt[][] = [];
   const polysB: Pt[][] = [];
-  const n = pad.size;
-  const span = 1.72; // [-0.86, +0.86]
-  const step = span / n;
-  const padGap = Math.min(step * 0.34, Math.max(0.004, pad.gap * 0.95));
-  const half = step * 0.5 - padGap;
-  if (half <= 0.004) return { polysA, polysB };
+  const layout: PixelLayout = pad.layout ?? 'square';
 
-  for (const [key, grp] of Object.entries(pad.cells)) {
-    const [rs, cs] = key.split(':');
-    const r = Number(rs);
-    const c = Number(cs);
-    if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r >= n || c < 0 || c >= n) continue;
+  if (layout === 'square') {
+    const n = pad.size;
+    const span = 1.72; // [-0.86, +0.86]
+    const step = span / n;
+    const padGap = Math.min(step * 0.34, Math.max(0.004, pad.gap * 0.95));
+    const half = step * 0.5 - padGap;
+    if (half <= 0.004) return { polysA, polysB };
 
-    const cx = -span * 0.5 + (c + 0.5) * step;
-    const cy = span * 0.5 - (r + 0.5) * step; // Y-up
+    for (const [key, grp] of Object.entries(pad.cells)) {
+      const [rs, cs] = key.split(':');
+      const r = Number(rs);
+      const c = Number(cs);
+      if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r >= n || c < 0 || c >= n) continue;
 
-    // Pure 4-vertex square lets extrudePolygons wrap a crisp, defect-free quarter-round bevel around every corner
-    const poly = ensureCCW([
-      [cx - half, cy - half],
-      [cx + half, cy - half],
-      [cx + half, cy + half],
-      [cx - half, cy + half]
-    ]);
+      const cx = -span * 0.5 + (c + 0.5) * step;
+      const cy = span * 0.5 - (r + 0.5) * step; // Y-up
 
-    if (grp === 'A') polysA.push(poly);
-    else polysB.push(poly);
+      const poly = ensureCCW([
+        [cx - half, cy - half],
+        [cx + half, cy - half],
+        [cx + half, cy + half],
+        [cx - half, cy + half]
+      ]);
+
+      if (grp === 'A') polysA.push(poly);
+      else polysB.push(poly);
+    }
+
+    return { polysA, polysB };
+  }
+
+  // Hex, Tri, and Polar geometric grids — exact polygon lookup + safe inward gap inset
+  const gridCells = buildPixelGridCells(layout, pad.size);
+  const gapInset = Math.max(0.004, pad.gap * 0.78);
+  for (const cell of gridCells) {
+    const grp = pad.cells[cell.key];
+    if (!grp) continue;
+    const inset = safeInset(cell.pts, gapInset).pts;
+    if (inset.length < 3) continue;
+    if (grp === 'A') polysA.push(inset);
+    else polysB.push(inset);
   }
 
   return { polysA, polysB };

@@ -14,9 +14,11 @@ import {
   type GridBuildResult
 } from '../signals/gridEngine';
 import {
+  PIXEL_LAYOUT_STAMPS,
   buildPixelStamp,
   buildSketchStarter,
-  type PixelStampId,
+  getDefaultStampForLayout,
+  getPixelLayoutFolds,
   type SketchStarterId
 } from '../signals/shapeBuilders';
 import { isPartsForm } from '../signals/partsModel';
@@ -29,6 +31,7 @@ import type {
   AgentState,
   CharmSelection,
   MotionBehavior,
+  PixelLayout,
   PixelPadState,
   SculptFormId,
   SignalsStep,
@@ -481,12 +484,73 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
               </div>
             )}
 
-            {shapeTab === 'pixel' && (
+            {shapeTab === 'pixel' && (() => {
+              const activeLayout: PixelLayout = pixelPad.layout ?? 'square';
+              const folds = getPixelLayoutFolds(activeLayout, pixelPad.size);
+              const sizeLabels: [string, string] =
+                activeLayout === 'square'
+                  ? ['7×7', '9×9']
+                  : activeLayout === 'hex'
+                    ? ['2R', '3R']
+                    : activeLayout === 'tri'
+                      ? ['2×', '3×']
+                      : ['8s', '12s'];
+              const stamps = PIXEL_LAYOUT_STAMPS[activeLayout];
+
+              return (
               <div className="space-y-2">
-                {/* Grid Size (7x7 / 9x9) + Layer A/B + Eraser + Symmetry + Undo/Clear */}
+                {/* 4 Geometric Grid Layouts: Square | Hex | Tri | Polar */}
+                <div className="grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      ['square', 'Square'],
+                      ['hex', 'Hex'],
+                      ['tri', 'Tri'],
+                      ['polar', 'Polar']
+                    ] as Array<[PixelLayout, string]>
+                  ).map(([lay, lbl]) => {
+                    const on = activeLayout === lay;
+                    return (
+                      <button
+                        key={lay}
+                        type="button"
+                        data-px-layout={lay}
+                        onClick={() => {
+                          if (lay === activeLayout) return;
+                          setFormId('pixel-pad');
+                          setPixelUndoStack([]);
+                          setPixelPad((p) => {
+                            const curLay: PixelLayout = p.layout ?? 'square';
+                            const saved = { ...(p.savedCellsByLayout || {}), [curLay]: { ...p.cells } };
+                            const nextCells =
+                              saved[lay] && Object.keys(saved[lay] || {}).length > 0
+                                ? { ...saved[lay]! }
+                                : buildPixelStamp(getDefaultStampForLayout(lay), p.size, lay);
+                            return {
+                              ...p,
+                              layout: lay,
+                              tool: 'draw',
+                              cells: nextCells,
+                              savedCellsByLayout: saved
+                            };
+                          });
+                        }}
+                        className="tactile h-6 rounded-lg text-[10.5px] font-medium cursor-pointer"
+                        style={{
+                          background: on ? 'var(--st-accent)' : 'var(--st-subtle)',
+                          color: on ? 'var(--st-accent-ink)' : 'var(--st-muted)'
+                        }}
+                      >
+                        {lbl}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Resolution + Layer A/B + Eraser + Symmetry + Undo/Clear */}
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-1">
-                    {([7, 9] as const).map((sz) => (
+                    {([7, 9] as const).map((sz, i) => (
                       <button
                         key={sz}
                         type="button"
@@ -494,19 +558,22 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                         onClick={() => {
                           pushPixelUndo();
                           setFormId('pixel-pad');
-                          setPixelPad((p) => ({
-                            ...p,
-                            size: sz,
-                            cells: buildPixelStamp('pinwheel', sz)
-                          }));
+                          setPixelPad((p) => {
+                            const curLay: PixelLayout = p.layout ?? 'square';
+                            return {
+                              ...p,
+                              size: sz,
+                              cells: buildPixelStamp(getDefaultStampForLayout(curLay), sz, curLay)
+                            };
+                          });
                         }}
-                        className="tactile h-6 px-1.5 rounded-md text-[11px] font-medium cursor-pointer"
+                        className="tactile h-6 px-1.5 rounded-md text-[11px] font-medium cursor-pointer whitespace-nowrap"
                         style={{
                           background: pixelPad.size === sz ? 'var(--st-accent)' : 'var(--st-subtle)',
                           color: pixelPad.size === sz ? 'var(--st-accent-ink)' : 'var(--st-muted)'
                         }}
                       >
-                        {sz}×{sz}
+                        {sizeLabels[i]}
                       </button>
                     ))}
                     {(['A', 'B'] as const).map((gk) => {
@@ -544,7 +611,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                         background: (pixelPad.tool ?? 'draw') === 'erase' ? 'var(--st-accent)' : 'var(--st-subtle)',
                         color: (pixelPad.tool ?? 'draw') === 'erase' ? 'var(--st-accent-ink)' : 'var(--st-muted)'
                       }}
-                      title="Erase blocks"
+                      title="Erase cells (or right-click drag)"
                       aria-label="Erase pixel blocks"
                     >
                       <Eraser size={12} />
@@ -568,9 +635,9 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                       }
                       className="tactile h-6 px-1.5 rounded-md text-[10.5px] font-medium cursor-pointer whitespace-nowrap shrink-0"
                       style={{ background: 'var(--st-subtle)', color: 'var(--st-ink)' }}
-                      title="Cycle symmetry: 4× Spin, Mirror, Single"
+                      title={`Cycle symmetry: ${folds}× Radial, Mirror, Single`}
                     >
-                      {pixelPad.symmetry === 'radial4' ? '4×' : pixelPad.symmetry === 'mirror' ? 'Mirror' : 'Single'}
+                      {pixelPad.symmetry === 'radial4' ? `${folds}×` : pixelPad.symmetry === 'mirror' ? 'Mirror' : 'Single'}
                     </button>
                     <button
                       type="button"
@@ -595,7 +662,7 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                       }}
                       className="tactile w-6 h-6 rounded-md flex items-center justify-center cursor-pointer tactile-subtle"
                       style={{ color: 'var(--st-muted)' }}
-                      title="Clear Pixel Pad"
+                      title="Clear Grid"
                       aria-label="Clear pixel pad"
                     >
                       <X size={12} />
@@ -613,16 +680,9 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                   }}
                 />
 
-                {/* 1-Tap Pixel Stamps */}
+                {/* 1-Tap Layout-Specific Starter Stamps */}
                 <div className="grid grid-cols-4 gap-1">
-                  {(
-                    [
-                      ['pinwheel', 'Pinwheel'],
-                      ['opencode', 'Block'],
-                      ['reticle', 'Reticle'],
-                      ['diamond', 'Diamond']
-                    ] as Array<[PixelStampId, string]>
-                  ).map(([id, lbl]) => (
+                  {stamps.map(([id, lbl]) => (
                     <button
                       key={id}
                       type="button"
@@ -630,7 +690,11 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                       onClick={() => {
                         pushPixelUndo();
                         setFormId('pixel-pad');
-                        setPixelPad((p) => ({ ...p, tool: 'draw', cells: buildPixelStamp(id, p.size) }));
+                        setPixelPad((p) => ({
+                          ...p,
+                          tool: 'draw',
+                          cells: buildPixelStamp(id, p.size, activeLayout)
+                        }));
                       }}
                       className="tactile tactile-subtle h-6 rounded-lg text-[10.5px] font-medium cursor-pointer"
                       style={{ background: 'var(--st-subtle)', color: 'var(--st-ink)' }}
@@ -663,7 +727,8 @@ export const SignalsStepPanel: React.FC<SignalsStepPanelProps> = ({
                   />
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {shapeTab === 'sketch' && (
               <div className="space-y-2">
