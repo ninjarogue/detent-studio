@@ -369,8 +369,7 @@ void main() {
   // ==========================================================================
   if (uScreen == 2 || uScreen == 14 || uScreen == 15) {
     vec3 ln = normalize(vLocalNorm);
-    vec3 an = abs(ln);
-    bool isFrontBack = (an.z >= an.x && an.z >= an.y);
+    bool isFrontBack = (abs(ln.z) >= 0.30);
 
     vec2 surfPos;
     if (isFrontBack) {

@@ -176,8 +176,8 @@ function finalizeBuilder(b: MeshBuilder): MeshData {
 }
 
 /**
- * Watertight non-convex polygon extrusion with safe gap inset, rounded 2-step chamfer bevel rings,
- * front/back caps, and per-cell radial phase attribute for Cascade & Streaming waves.
+ * Watertight non-convex polygon extrusion with safe gap inset, crisp architectural side walls,
+ * planar front/back caps, and per-cell radial phase attribute for Cascade & Streaming waves.
  */
 export function extrudePolygons(
   polygons: Pt[][],
@@ -195,33 +195,24 @@ export function extrudePolygons(
   const builder = createBuilder();
   const halfD = Math.max(0.02, opts.depth * 0.5);
   const gapDist = Math.max(0, opts.gap * 0.5);
-  const bevelRaw = Math.max(0, Math.min(1, opts.bevel)) * Math.min(halfD * 0.48, 0.048);
+  // Kept in opts signature for API compatibility; crisp planar extrusion avoids sharp-corner miter artifacts
+  void opts.bevel;
 
-  const pushQuadSmoothEdge = (
-    p0a: Pt,
-    p1a: Pt,
+  const pushQuadFlat = (
+    p0: Pt,
+    p1: Pt,
     za: number,
-    naX: number,
-    naY: number,
-    naZ: number,
-    p0b: Pt,
-    p1b: Pt,
     zb: number,
-    nbX: number,
-    nbY: number,
-    nbZ: number,
-    ph: number,
-    flipWinding: boolean
+    nx: number,
+    ny: number,
+    nz: number,
+    ph: number
   ) => {
-    const v0 = pushVert(builder, p0a[0], p0a[1], za, naX, naY, naZ, ph);
-    const v1 = pushVert(builder, p1a[0], p1a[1], za, naX, naY, naZ, ph);
-    const v2 = pushVert(builder, p1b[0], p1b[1], zb, nbX, nbY, nbZ, ph);
-    const v3 = pushVert(builder, p0b[0], p0b[1], zb, nbX, nbY, nbZ, ph);
-    if (!flipWinding) {
-      builder.idx.push(v0, v1, v2, v0, v2, v3);
-    } else {
-      builder.idx.push(v0, v2, v1, v0, v3, v2);
-    }
+    const v0 = pushVert(builder, p0[0], p0[1], za, nx, ny, nz, ph);
+    const v1 = pushVert(builder, p1[0], p1[1], za, nx, ny, nz, ph);
+    const v2 = pushVert(builder, p1[0], p1[1], zb, nx, ny, nz, ph);
+    const v3 = pushVert(builder, p0[0], p0[1], zb, nx, ny, nz, ph);
+    builder.idx.push(v0, v1, v2, v0, v2, v3);
   };
 
   for (let pi = 0; pi < polygons.length; pi++) {
@@ -247,135 +238,20 @@ export function extrudePolygons(
     const angPhase = ((Math.atan2(cy, cx) + Math.PI) / (Math.PI * 2)) % 1;
     const ph = (angPhase * 0.72 + (pi / Math.max(1, polygons.length)) * 0.28) % 1;
 
-    // Apply bevel inset (1:1 vertex matched with outerPts!)
-    const bevRes = bevelRaw > 1e-4 ? safeInset(outerPts, bevelRaw) : { pts: outerPts, used: 0 };
-    const capPts = bevRes.pts;
-    const bUsed = bevRes.used;
-    const zWall = Math.max(0.005, halfD - bUsed);
-
-    // Precompute outward edge normals of outerPts
-    const edgeN: Pt[] = [];
+    // 1. Crisp vertical outer side walls from -halfD to +halfD
     for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
       const a = outerPts[i];
-      const b = outerPts[(i + 1) % n];
+      const b = outerPts[j];
       const dx = b[0] - a[0];
       const dy = b[1] - a[1];
       const len = Math.hypot(dx, dy) || 1;
       // Right-hand outward normal for CCW contour in XY plane
-      edgeN.push([dy / len, -dx / len]);
+      pushQuadFlat(a, b, -halfD, halfD, dy / len, -dx / len, 0, ph);
     }
 
-    // 1. Vertical outer side walls from -zWall to +zWall
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      const [enx, eny] = edgeN[i];
-      pushQuadSmoothEdge(
-        outerPts[i],
-        outerPts[j],
-        -zWall,
-        enx,
-        eny,
-        0,
-        outerPts[i],
-        outerPts[j],
-        zWall,
-        enx,
-        eny,
-        0,
-        ph,
-        false
-      );
-    }
-
-    // 2. Smooth 2-segment quarter-round bevel rings (front & back)
-    if (bUsed > 1e-4) {
-      const midLerp = 0.2928932; // 1 - cos(45 deg)
-      const midZOff = 0.7071068 * bUsed; // sin(45 deg) * bUsed
-      const midPts: Pt[] = [];
-      for (let i = 0; i < n; i++) {
-        midPts.push([
-          outerPts[i][0] + (capPts[i][0] - outerPts[i][0]) * midLerp,
-          outerPts[i][1] + (capPts[i][1] - outerPts[i][1]) * midLerp
-        ]);
-      }
-
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
-        const [enx, eny] = edgeN[i];
-        const s = 0.7071068;
-
-        // Front bevel: outer@+zWall -> mid -> cap@+halfD
-        pushQuadSmoothEdge(
-          outerPts[i],
-          outerPts[j],
-          zWall,
-          enx,
-          eny,
-          0,
-          midPts[i],
-          midPts[j],
-          zWall + midZOff,
-          enx * s,
-          eny * s,
-          s,
-          ph,
-          false
-        );
-        pushQuadSmoothEdge(
-          midPts[i],
-          midPts[j],
-          zWall + midZOff,
-          enx * s,
-          eny * s,
-          s,
-          capPts[i],
-          capPts[j],
-          halfD,
-          0,
-          0,
-          1,
-          ph,
-          false
-        );
-
-        // Back bevel: cap@-halfD -> mid -> outer@-zWall
-        pushQuadSmoothEdge(
-          capPts[i],
-          capPts[j],
-          -halfD,
-          0,
-          0,
-          -1,
-          midPts[i],
-          midPts[j],
-          -(zWall + midZOff),
-          enx * s,
-          eny * s,
-          -s,
-          ph,
-          false
-        );
-        pushQuadSmoothEdge(
-          midPts[i],
-          midPts[j],
-          -(zWall + midZOff),
-          enx * s,
-          eny * s,
-          -s,
-          outerPts[i],
-          outerPts[j],
-          -zWall,
-          enx,
-          eny,
-          0,
-          ph,
-          false
-        );
-      }
-    }
-
-    // 3. Watertight Front & Back Caps via earClip
-    const capTri = earClip(bUsed > 1e-4 ? capPts : outerPts);
+    // 2. Watertight Front & Back Planar Caps via earClip
+    const capTri = earClip(outerPts);
     if (capTri.tris.length > 0) {
       const fBase = builder.pos.length / 3;
       for (let i = 0; i < capTri.pts.length; i++) {
